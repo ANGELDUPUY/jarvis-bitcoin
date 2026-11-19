@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f7931a">
+  <meta name="description" content="Jarvis Bitcoin: tu copiloto de análisis técnico, funcionando solo en tu celular.">
+  <title>Jarvis · Bitcoin</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="../icono.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../icono-192.png">
+  <link rel="stylesheet" href="movil.css">
+</head>
+<body>
+  <header class="barra">
+    <div class="barra-interior">
+      <h1 class="marca">Jarvis <span>Bitcoin</span></h1>
+      <button type="button" class="boton icono" id="actualizar" aria-label="Actualizar ahora">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.5M13 3v2.5h-2.5"/></svg>
+      </button>
+    </div>
+    <div id="precio" aria-live="off"></div>
+    <p class="estado" id="estado" role="status">Conectando con Binance…</p>
+  </header>
+
+  <main>
+    <section id="v-senales" aria-label="Señales"></section>
+    <section id="v-grafico" aria-label="Gráfico" hidden>
+      <div id="marcos" class="marcos" role="group" aria-label="Marco temporal"></div>
+      <p id="lectura-grafico" class="lectura" aria-live="off"></p>
+      <div id="grafico" class="grafico"></div>
+      <p class="nota">Tocá el gráfico para ver los datos de cada vela. Las líneas punteadas son tus operaciones abiertas y la resistencia más cercana.</p>
+    </section>
+    <section id="v-diario" aria-label="Diario" hidden></section>
+    <section id="v-mas" aria-label="Más" hidden></section>
+  </main>
+
+  <nav class="pestanas" aria-label="Secciones">
+    <button type="button" data-vista="senales" aria-current="page"><span>Señales</span><i id="marca-senales" class="marca-aviso" hidden aria-label="Hay señales activas"></i></button>
+    <button type="button" data-vista="grafico"><span>Gráfico</span></button>
+    <button type="button" data-vista="diario"><span>Diario</span><b id="cuenta-diario" class="cuenta" hidden>0</b></button>
+    <button type="button" data-vista="mas"><span>Más</span></button>
+  </nav>
+
+  <dialog id="dialogo"></dialog>
+  <div id="avisos" class="avisos" role="region" aria-label="Avisos"></div>
+
+  <script src="../vendor/lightweight-charts.standalone.production.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

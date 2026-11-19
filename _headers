@@ -1,0 +1,5 @@
+# Netlify y Cloudflare Pages: el service worker nunca se guarda en caché, para que las versiones nuevas lleguen.
+/movil/sw.js
+  Cache-Control: no-cache
+/movil/*
+  X-Content-Type-Options: nosniff

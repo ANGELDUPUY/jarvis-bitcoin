@@ -1,0 +1,235 @@
+// Plantillas de las pantallas del celular. Son funciones puras: reciben el estado y devuelven HTML escapado.
+import { ACCIONES, VEREDICTOS, chip, nombrePerfil } from "../comunes.js";
+import { html, seguro } from "../html.js";
+import { icono } from "../iconos.js";
+import { numero, precio as p } from "../motor/formato.js";
+import { nivelDe } from "./alertas.js";
+import { Almacen } from "./almacen.js";
+
+const abierto = (estado, clave, porDefecto = false) => seguro((estado.abiertos.has(clave) || (porDefecto && !estado.abiertos.has(`!${clave}`))) ? " open" : "");
+const signo = (x, dec = 2) => (x > 0 ? "+" : "") + numero(x, dec);
+const clasePnl = (x) => (x > 0 ? "sube" : x < 0 ? "baja" : "");
+
+export function hace(ms, ahora) {
+  const s = Math.max(0, Math.round((ahora - ms) / 1000));
+  if (s < 60) return `hace ${s} s`;
+  if (s < 3600) return `hace ${Math.round(s / 60)} min`;
+  if (s < 86400) return `hace ${Math.round(s / 3600)} h`;
+  return `hace ${Math.round(s / 86400)} d`;
+}
+
+export const fechaCorta = (ms, zona) => new Intl.DateTimeFormat("es-AR", { timeZone: zona, dateStyle: "short", timeStyle: "short", hour12: false }).format(new Date(ms));
+
+// --- Cabecera -------------------------------------------------------------------------------------------
+
+export function cabecera(estado) {
+  const m = estado.mercado?.mercado;
+  if (!m) return html`<p class="precio-vacio">${estado.error ? "Sin datos todavía" : "Leyendo el mercado…"}</p>`;
+  const cambio = m.cambio_24h_pct;
+  return html`<p class="precio"><span class="etiqueta">BTC/USDT</span><strong>${p(m.precio)}</strong>
+    <span class="cambio ${clasePnl(cambio)}">${icono(cambio >= 0 ? "arriba" : "abajo")}${signo(cambio)} % en 24 h</span></p>`;
+}
+
+// --- Señales --------------------------------------------------------------------------------------------
+
+const TITULO_LADO = { long: "Compra", short: "Venta (short)" };
+
+function plan(estado, s, valida) {
+  const pl = s.plan;
+  if (!pl) return "";
+  const k = `plan:${s.perfil}:${s.lado}`;
+  return html`<details data-k="${k}"${abierto(estado, k, valida)}><summary>Plan de referencia</summary>
+    <dl class="datos">
+      <div><dt>Entrada</dt><dd>${p(pl.entrada)}</dd></div>
+      <div><dt>Stop</dt><dd>${p(pl.stop)} <small>(${numero(pl.distancia_stop_pct, 1)} %)</small></dd></div>
+      <div><dt>Objetivo 1R</dt><dd>${p(pl.objetivo_1)}</dd></div>
+      <div><dt>Objetivo 2R</dt><dd>${p(pl.objetivo_2)}</dd></div>
+      <div><dt>Cantidad</dt><dd>${numero(pl.unidades, 6)} BTC</dd></div>
+      <div><dt>Arriesgás</dt><dd>${numero(pl.riesgo_pct, 2)} % de la cuenta</dd></div>
+    </dl>
+    <p class="nota">Con tu capital y tu riesgo por operación. Incluye comisión y deslizamiento estimados.</p>
+    ${s.lado === "short" ? html`<p class="nota">Un short requiere futuros o margen: Jarvis no calcula financiación ni liquidación.</p>` : ""}
+  </details>`;
+}
+
+function tarjetaSenal(estado, s) {
+  const l = s.lectura;
+  const v = VEREDICTOS[l.veredicto] || VEREDICTOS.SIN_DATOS;
+  const umbral = estado.cfg.alertas.umbral;
+  const nivel = nivelDe(l.puntaje, l.veredicto, umbral);
+  const sinPuntaje = l.puntaje === null || l.puntaje === undefined;
+  const ancho = sinPuntaje ? 0 : Math.max(0, Math.min(10, l.puntaje)) * 10;
+  const valida = l.veredicto === "ENTRADA_VALIDA";
+  const conPlan = s.plan && (valida || l.veredicto === "ESPERAR_CONFIRMACION");
+  const kf = `falta:${s.perfil}:${s.lado}`;
+  const km = `ok:${s.perfil}:${s.lado}`;
+  const kb = `no:${s.perfil}:${s.lado}`;
+  const bloqueada = l.veredicto === "NO_OPERAR"; // en ese caso los "motivos" son las razones del bloqueo
+  return html`<article class="tarjeta senal ${s.lado}${nivel ? " con-aviso" : ""}">
+    <header>
+      <h2>${icono(s.lado === "long" ? "arriba" : "abajo")}${TITULO_LADO[s.lado]} · ${nombrePerfil(s.perfil)}</h2>
+      ${chip(v)}
+    </header>
+    <div class="puntaje">
+      <p class="cifra"><strong>${sinPuntaje ? "–" : numero(l.puntaje, 1)}</strong><span>/10</span></p>
+      <div class="medidor" role="img" aria-label="Puntaje ${sinPuntaje ? "sin datos" : numero(l.puntaje, 1)} de 10; se avisa desde ${umbral}">
+        <i style="width:${ancho}%"></i><b style="left:${umbral * 10}%"></b>
+      </div>
+    </div>
+    ${nivel ? html`<p class="nivel n${nivel}">${icono("check")}Aviso de nivel ${nivel} activo</p>` : ""}
+    ${l.faltantes?.length ? html`<details data-k="${kf}"${abierto(estado, kf, !valida)}><summary>Qué falta (${l.faltantes.length})</summary>
+      <ul class="puntos">${l.faltantes.map((x) => html`<li>${x}</li>`)}</ul></details>` : ""}
+    ${l.motivos?.length && bloqueada ? html`<details data-k="${kb}"${abierto(estado, kb, true)}><summary>Por qué no operar (${l.motivos.length})</summary>
+      <ul class="puntos critico">${l.motivos.map((x) => html`<li>${x}</li>`)}</ul></details>` : ""}
+    ${l.motivos?.length && !bloqueada ? html`<details data-k="${km}"${abierto(estado, km)}><summary>Qué se cumple (${l.motivos.length})</summary>
+      <ul class="puntos bien">${l.motivos.map((x) => html`<li>${x}</li>`)}</ul></details>` : ""}
+    ${conPlan ? plan(estado, s, valida) : ""}
+    ${conPlan && s.lado === "long" ? html`<button class="boton primario" data-accion="registrar" data-perfil="${s.perfil}">Registrar esta compra</button>` : ""}
+  </article>`;
+}
+
+export function vistaSenales(estado) {
+  if (!estado.senales.length) {
+    return html`<p class="vacio">${estado.error ? html`No se pudo leer el mercado: ${estado.error}` : "Leyendo el mercado…"}</p>`;
+  }
+  const avisos = (estado.analisis?.informe.avisos || []).filter((x) => !x.startsWith("Cotización en moneda estable"));
+  const macro = estado.analisis?.informe.eventos_macro || [];
+  return html`
+    ${estado.error ? html`<p class="banda critico">${icono("cruz")}No se pudo actualizar: ${estado.error} Se muestra la última lectura.</p>` : ""}
+    ${macro.length ? html`<p class="banda alerta">${icono("reloj")}Evento de alto impacto en ${numero(macro[0].horas_restantes, 0)} h: ${macro[0].nombre}. Las entradas quedan en espera.</p>` : ""}
+    ${avisos.map((x) => html`<p class="banda alerta">${icono("reloj")}${x}</p>`)}
+    ${estado.senales.map((s) => tarjetaSenal(estado, s))}
+    <p class="nota">El puntaje (de 0 a 10) cuenta cuántas reglas técnicas se cumplen; no es una probabilidad de ganar. Avisamos desde ${estado.cfg.alertas.umbral}. Jarvis no opera por vos.</p>`;
+}
+
+// --- Diario ---------------------------------------------------------------------------------------------
+
+function tarjetaOperacion(estado, op) {
+  const seg = estado.seguimientos[op.id];
+  const accion = seg?.accion ? ACCIONES[seg.accion] : null;
+  const pnl = seg?.resultado_usd;
+  return html`<article class="tarjeta op">
+    <header>
+      <h2>#${op.id} · ${op.modo === "real" ? "Real" : "Simulada"} · ${nombrePerfil(op.perfil)}</h2>
+      ${accion ? chip(accion) : html`<span class="chip neutro">Sin evaluar</span>`}
+    </header>
+    <dl class="datos">
+      <div><dt>Entrada</dt><dd>${p(op.entrada)}</dd></div>
+      <div><dt>Precio</dt><dd>${seg ? p(seg.precio) : "–"}</dd></div>
+      <div><dt>Resultado</dt><dd class="${clasePnl(pnl)}">${pnl === null || pnl === undefined ? "–" : `${signo(pnl)} USD`}${seg?.ganancia_r != null ? html` <small>(${signo(seg.ganancia_r)} R)</small>` : ""}</dd></div>
+      <div><dt>Stop vigente</dt><dd>${p(op.stop_actual)}</dd></div>
+      ${seg?.stop_sugerido ? html`<div><dt>Stop sugerido</dt><dd class="acento">${p(seg.stop_sugerido)}</dd></div>` : ""}
+      <div><dt>Cantidad</dt><dd>${numero(op.unidades, 6)} BTC</dd></div>
+    </dl>
+    ${seg?.motivos?.length ? html`<p class="motivo">${seg.motivos[0]}</p>` : ""}
+    ${op.modo === "real" ? html`<p class="nota">El stop real se mueve en tu exchange: acá solo queda el registro.</p>` : ""}
+    <div class="acciones">
+      ${seg?.stop_sugerido ? html`<button class="boton" data-accion="usar-stop" data-id="${op.id}" data-valor="${seg.stop_sugerido}">Usar stop sugerido</button>` : ""}
+      <button class="boton" data-accion="subir-stop" data-id="${op.id}">Subir stop</button>
+      <button class="boton primario" data-accion="cerrar" data-id="${op.id}" data-precio="${seg?.precio ?? ""}">Cerrar</button>
+    </div>
+  </article>`;
+}
+
+function resumen(estado, modo) {
+  const r = estado.almacen.resumen(modo, estado.cfg);
+  if (!r.cantidad) return html`<p class="nota">Sin operaciones ${modo === "real" ? "reales" : "simuladas"} cerradas.</p>`;
+  return html`<dl class="datos">
+    <div><dt>Cerradas</dt><dd>${r.cantidad}</dd></div>
+    <div><dt>Ganadoras</dt><dd>${r.ganadoras} (${numero(r.acierto_pct, 0)} %)</dd></div>
+    <div><dt>R promedio</dt><dd class="${clasePnl(r.r_promedio)}">${signo(r.r_promedio)}</dd></div>
+    <div><dt>Neto estimado</dt><dd class="${clasePnl(r.neto_estimado_usd)}">${signo(r.neto_estimado_usd)} USD</dd></div>
+  </dl>`;
+}
+
+export function vistaDiario(estado) {
+  const abiertas = estado.almacen.abiertas();
+  const cerradas = estado.almacen.cerradas().slice(0, 15);
+  return html`
+    <div class="fila-titulo"><h2>Operaciones abiertas</h2><button class="boton" data-accion="nueva">+ Registrar</button></div>
+    ${abiertas.length ? abiertas.map((op) => tarjetaOperacion(estado, op)) : html`<p class="vacio">No tenés operaciones abiertas. Registrá una compra desde Señales o con “+ Registrar”.</p>`}
+    <h2>Resultados</h2>
+    <section class="tarjeta"><h3>Simuladas</h3>${resumen(estado, "simulada")}<h3>Reales</h3>${resumen(estado, "real")}
+      <p class="nota">El neto descuenta una comisión estimada; tu tarifa real puede ser distinta.</p></section>
+    ${cerradas.length ? html`<h2>Últimas cerradas</h2>
+      <ul class="historial">${cerradas.map((op) => {
+        const r = Almacen.resultado(op, estado.cfg);
+        return html`<li><span><strong>#${op.id} ${op.modo === "real" ? "Real" : "Simulada"}</strong> · ${p(op.entrada)} → ${p(op.salida)}<small>${fechaCorta(op.fecha_salida, estado.cfg.zona_horaria)}${op.motivo_salida ? ` · ${op.motivo_salida}` : ""}</small></span>
+          <span class="${clasePnl(r.bruto_usd)}">${signo(r.bruto_usd)} USD<small>${signo(r.r)} R</small></span></li>`;
+      })}</ul>` : ""}`;
+}
+
+// --- Más ------------------------------------------------------------------------------------------------
+
+export function vistaMas(estado, extra) {
+  const c = estado.cfg;
+  const h = estado.almacen.estado.alertas.historial || [];
+  const permisos = { granted: "Activadas", denied: "Bloqueadas en el navegador", default: "Sin activar", "no-disponible": "No disponibles en este navegador" }[extra.permiso];
+  return html`
+    <section class="tarjeta"><h2>Avisos en este celular</h2>
+      <p>Notificaciones: <strong>${permisos}</strong></p>
+      <div class="acciones">
+        ${extra.permiso === "default" ? html`<button class="boton primario" data-accion="permiso">Activar notificaciones</button>` : ""}
+      </div>
+      <p class="nota">Probar cómo suena y vibra cada nivel:</p>
+      <div class="acciones">
+        <button class="boton" data-accion="probar-aviso" data-prioridad="3">6–7</button>
+        <button class="boton" data-accion="probar-aviso" data-prioridad="4">8</button>
+        <button class="boton" data-accion="probar-aviso" data-prioridad="5">9–10</button>
+      </div>
+      ${extra.permiso === "denied" ? html`<p class="nota">Habilitalas en Ajustes del celular → Apps → Jarvis → Notificaciones.</p>` : ""}
+      ${extra.pantallaDisponible ? html`<label class="interruptor"><input type="checkbox" id="pantalla" ${extra.pantalla ? seguro("checked") : ""}> Mantener la pantalla encendida</label>` : ""}
+      <p class="nota"><strong>Importante:</strong> Jarvis vigila solo mientras la app está abierta (el celular puede dejarla en pausa al apagar la pantalla). Con la app cerrada no hay avisos. Para vigilar durante horas, dejala abierta y con la pantalla encendida, preferentemente cargando.</p>
+    </section>
+
+    <section class="tarjeta"><h2>Tu cuenta y tus límites</h2>
+      <form id="form-config" class="formulario" novalidate>
+        <label>Capital (USD)<input name="capital" inputmode="decimal" value="${c.cartera.capital_usd}"></label>
+        <label>Riesgo por operación (%)<input name="riesgo" inputmode="decimal" value="${c.cartera.riesgo_por_operacion_pct}"></label>
+        <label>Tope por activo (%)<input name="tope" inputmode="decimal" value="${c.cartera.tope_por_activo_pct}"></label>
+        <label>Comisión estimada (%)<input name="comision" inputmode="decimal" value="${c.operativa.comision_pct}"></label>
+        <label>Avisar desde el puntaje
+          <select name="umbral">${[6, 7, 8, 9, 10].map((n) => html`<option value="${n}"${c.alertas.umbral === n ? seguro(" selected") : ""}>${n} de 10${n === 6 ? " (más avisos)" : n === 10 ? " (solo lo mejor)" : ""}</option>`)}</select></label>
+        <p class="error" id="error-config" role="alert"></p>
+        <button class="boton primario" type="submit">Guardar</button>
+      </form>
+    </section>
+
+    <section class="tarjeta"><h2>Calculadora de posición</h2>
+      <form id="form-calc" class="formulario" novalidate>
+        <label>Precio de entrada<input name="entrada" inputmode="decimal" value="${estado.mercado ? Math.round(estado.mercado.mercado.precio) : ""}"></label>
+        <label>Stop (debajo de la entrada)<input name="stop" inputmode="decimal" value="${estado.analisis?.perfiles.swing.plan ? Math.round(estado.analisis.perfiles.swing.plan.stop) : ""}"></label>
+      </form>
+      <div id="resultado-calc" aria-live="polite"></div>
+    </section>
+
+    <section class="tarjeta"><h2>Últimos avisos</h2>
+      ${h.length ? html`<ul class="historial">${h.slice(0, 10).map((x) => html`<li><span>${x.titulo}<small>${fechaCorta(Date.parse(x.momento), c.zona_horaria)}</small></span><span class="chip neutro">P${x.prioridad}</span></li>`)}</ul>` : html`<p class="nota">Todavía no hubo avisos.</p>`}
+    </section>
+
+    <section class="tarjeta"><h2>Copia de seguridad</h2>
+      <p class="nota">Tu diario y tus ajustes viven solo en este celular. Si borrás los datos del navegador o cambiás de teléfono, se pierden: guardá una copia de vez en cuando.</p>
+      <p class="nota">${extra.persistente ? "Los datos se están guardando en este celular." : html`<strong class="baja">Este navegador no permite guardar datos: no se va a recordar nada al cerrar.</strong>`}</p>
+      <div class="acciones"><button class="boton" data-accion="exportar">Guardar copia</button><button class="boton" data-accion="importar">Restaurar copia</button></div>
+      <input type="file" id="archivo" accept="application/json,.json" hidden>
+    </section>
+
+    ${extra.instalable ? html`<section class="tarjeta"><h2>Instalar</h2><button class="boton primario" data-accion="instalar">Agregar Jarvis a la pantalla de inicio</button></section>` : ""}
+
+    <section class="tarjeta"><h2>Acerca de</h2>
+      <p class="nota">Jarvis Bitcoin es un copiloto de análisis técnico. No ejecuta órdenes ni es una recomendación de inversión. Los datos vienen directo de la API pública de Binance, sin servidores intermedios y sin costo.</p>
+      <p class="nota">Gráficos: TradingView Lightweight Charts™, Copyright © 2026 TradingView, Inc. (<a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer">tradingview.com</a>).</p>
+    </section>`;
+}
+
+export function resultadoCalculadora(pl) {
+  if (!pl) return html`<p class="nota">Poné un stop por debajo del precio de entrada.</p>`;
+  return html`<dl class="datos">
+    <div><dt>Cantidad</dt><dd>${numero(pl.unidades, 6)} BTC</dd></div>
+    <div><dt>Posición</dt><dd>${p(pl.exposicion_usdt)} USD <small>(${numero(pl.exposicion_pct, 1)} %)</small></dd></div>
+    <div><dt>Arriesgás</dt><dd>${p(pl.riesgo_con_costos)} USD <small>(${numero(pl.riesgo_pct, 2)} %)</small></dd></div>
+    <div><dt>Objetivo 1R</dt><dd>${p(pl.objetivo_1)}</dd></div>
+    <div><dt>Objetivo 2R</dt><dd>${p(pl.objetivo_2)}</dd></div>
+    <div><dt>Punto de equilibrio</dt><dd>${p(pl.equilibrio)}</dd></div>
+  </dl>`;
+}

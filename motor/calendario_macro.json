@@ -1,0 +1,72 @@
+{
+  "descripcion": "Eventos de alto impacto de EE. UU. Horarios en hora de Nueva York.",
+  "fuentes": [
+    "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
+    "https://www.bls.gov/schedule/news_release/cpi.htm",
+    "https://www.bls.gov/schedule/news_release/empsit.htm"
+  ],
+  "consultado": "2026-11-12",
+  "nota": "Las reuniones de la Fed de 2027 son tentativas hasta que se confirmen en la reunión anterior. Los eventos de septiembre a noviembre de 2026 ya pasaron: se conservan para que la reconstrucción de señales aplique el mismo escudo que habría regido en esas fechas.",
+  "fuentes_historia": ["https://www.bls.gov/schedule/2026/home.htm"],
+  "vigente_hasta": "2027-12-10",
+  "eventos": [
+    {"fecha": "2026-09-04", "hora_ny": "08:30", "nombre": "Informe de empleo de EE. UU."},
+    {"fecha": "2026-09-11", "hora_ny": "08:30", "nombre": "Inflación de EE. UU. (CPI)"},
+    {"fecha": "2026-09-16", "hora_ny": "14:00", "nombre": "Decisión de tasas de la Fed (FOMC)"},
+
+    {"fecha": "2026-10-02", "hora_ny": "08:30", "nombre": "Informe de empleo de EE. UU."},
+    {"fecha": "2026-10-14", "hora_ny": "08:30", "nombre": "Inflación de EE. UU. (CPI)"},
+    {"fecha": "2026-10-28", "hora_ny": "14:00", "nombre": "Decisión de tasas de la Fed (FOMC)"},
+
+    {"fecha": "2026-11-06", "hora_ny": "08:30", "nombre": "Informe de empleo de EE. UU."},
+    {"fecha": "2026-11-10", "hora_ny": "08:30", "nombre": "Inflación de EE. UU. (CPI)"},
+
+    {"fecha": "2026-12-04", "hora_ny": "08:30", "nombre": "Informe de empleo de EE. UU."},
+    {"fecha": "2026-12-09", "hora_ny": "14:00", "nombre": "Decisión de tasas de la Fed (FOMC)"},
+    {"fecha": "2026-12-10", "hora_ny": "08:30", "nombre": "Inflación de EE. UU. (CPI)"},
+
+    {"fecha": "2027-01-08", "hora_ny": "08:30", "nombre": "Informe de empleo de EE. UU."},
+    {"fecha": "2027-01-13", "hora_ny": "08:30", "nombre": "Inflación de EE. UU. (CPI)"},
+    {"fecha": "2027-01-27", "hora_ny": "14:00", "nombre": "Decisión de tasas de la Fed (FOMC)"},
+
+    {"fecha": "2027-02-05", "hora_ny": "08:30", "nombre": "Informe de empleo de EE. UU."},
+    {"fecha": "2027-02-11", "hora_ny": "08:30", "nombre": "Inflación de EE. UU. (CPI)"},
+
+    {"fecha": "2027-03-05", "hora_ny": "08:30", "nombre": "Informe de empleo de EE. UU."},
+    {"fecha": "2027-03-10", "hora_ny": "08:30", "nombre": "Inflación de EE. UU. (CPI)"},
+    {"fecha": "2027-03-17", "hora_ny": "14:00", "nombre": "Decisión de tasas de la Fed (FOMC)"},
+
+    {"fecha": "2027-04-02", "hora_ny": "08:30", "nombre": "Informe de empleo de EE. UU."},
+    {"fecha": "2027-04-13", "hora_ny": "08:30", "nombre": "Inflación de EE. UU. (CPI)"},
+    {"fecha": "2027-04-28", "hora_ny": "14:00", "nombre": "Decisión de tasas de la Fed (FOMC)"},
+
+    {"fecha": "2027-05-07", "hora_ny": "08:30", "nombre": "Informe de empleo de EE. UU."},
+    {"fecha": "2027-05-12", "hora_ny": "08:30", "nombre": "Inflación de EE. UU. (CPI)"},
+
+    {"fecha": "2027-06-04", "hora_ny": "08:30", "nombre": "Informe de empleo de EE. UU."},
+    {"fecha": "2027-06-09", "hora_ny": "14:00", "nombre": "Decisión de tasas de la Fed (FOMC)"},
+    {"fecha": "2027-06-10", "hora_ny": "08:30", "nombre": "Inflación de EE. UU. (CPI)"},
+
+    {"fecha": "2027-07-02", "hora_ny": "08:30", "nombre": "Informe de empleo de EE. UU."},
+    {"fecha": "2027-07-14", "hora_ny": "08:30", "nombre": "Inflación de EE. UU. (CPI)"},
+    {"fecha": "2027-07-28", "hora_ny": "14:00", "nombre": "Decisión de tasas de la Fed (FOMC)"},
+
+    {"fecha": "2027-08-06", "hora_ny": "08:30", "nombre": "Informe de empleo de EE. UU."},
+    {"fecha": "2027-08-11", "hora_ny": "08:30", "nombre": "Inflación de EE. UU. (CPI)"},
+
+    {"fecha": "2027-09-03", "hora_ny": "08:30", "nombre": "Informe de empleo de EE. UU."},
+    {"fecha": "2027-09-14", "hora_ny": "08:30", "nombre": "Inflación de EE. UU. (CPI)"},
+    {"fecha": "2027-09-15", "hora_ny": "14:00", "nombre": "Decisión de tasas de la Fed (FOMC)"},
+
+    {"fecha": "2027-10-08", "hora_ny": "08:30", "nombre": "Informe de empleo de EE. UU."},
+    {"fecha": "2027-10-14", "hora_ny": "08:30", "nombre": "Inflación de EE. UU. (CPI)"},
+    {"fecha": "2027-10-27", "hora_ny": "14:00", "nombre": "Reunión de la Fed (FOMC)"},
+
+    {"fecha": "2027-11-05", "hora_ny": "08:30", "nombre": "Informe de empleo de EE. UU."},
+    {"fecha": "2027-11-10", "hora_ny": "08:30", "nombre": "Inflación de EE. UU. (CPI)"},
+    {"fecha": "2027-11-17", "hora_ny": "14:00", "nombre": "Decisión de tasas de la Fed (FOMC)"},
+
+    {"fecha": "2027-12-03", "hora_ny": "08:30", "nombre": "Informe de empleo de EE. UU."},
+    {"fecha": "2027-12-10", "hora_ny": "08:30", "nombre": "Inflación de EE. UU. (CPI)"}
+  ]
+}
