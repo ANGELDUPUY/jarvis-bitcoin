@@ -542,7 +542,12 @@ async function cargarCalendarioMacro() {
 
 async function iniciar() {
   render();
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  if ("serviceWorker" in navigator) {
+    // Cuando una versión nueva toma el control, se recarga una vez para mostrarla (salvo que haya un formulario abierto).
+    const habiaVersion = Boolean(navigator.serviceWorker.controller);
+    navigator.serviceWorker.addEventListener("controllerchange", () => { if (habiaVersion && !$("#dialogo").open) location.reload(); });
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+  }
   await cargarCalendarioMacro();
   actualizar();
   setInterval(() => actualizar(), INTERVALO_MS);
