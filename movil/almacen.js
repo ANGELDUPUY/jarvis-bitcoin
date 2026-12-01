@@ -1,6 +1,7 @@
 // Diario de operaciones y ajustes, guardados en el propio celular (localStorage).
 // Todo queda en este navegador: se puede exportar una copia a un archivo y volver a importarla.
 import { estadoInicial } from "./alertas.js";
+import { carteraVacia, crearCompra, sanearCartera } from "./cartera.js";
 
 const CLAVE = "jarvis-movil-v1";
 const VERSION = 1;
@@ -19,7 +20,7 @@ export class Almacen {
   }
 
   _vacio() {
-    return { version: VERSION, siguiente_id: 1, operaciones: [], config: {}, alertas: estadoInicial(), ntfy_tema: "" };
+    return { version: VERSION, siguiente_id: 1, operaciones: [], config: {}, alertas: estadoInicial(), ntfy_tema: "", cartera: carteraVacia(), precios: null };
   }
 
   _cargar() {
@@ -28,7 +29,7 @@ export class Almacen {
       if (!crudo) return this._vacio();
       const datos = JSON.parse(crudo);
       if (!datos || !Array.isArray(datos.operaciones)) throw new Error("formato");
-      return { ...this._vacio(), ...datos };
+      return { ...this._vacio(), ...datos, cartera: sanearCartera(datos.cartera) };
     } catch {
       return this._vacio();
     }
@@ -119,6 +120,52 @@ export class Almacen {
     this.guardar();
   }
 
+  // --- Cartera de acciones y efectivo ----------------------------------------------------------
+
+  agregarCompra(datos, ahoraMs) {
+    const c = this.estado.cartera;
+    const compra = crearCompra(datos, ahoraMs, c.siguiente_id);
+    c.siguiente_id += 1;
+    c.compras.push(compra);
+    this.guardar();
+    return compra;
+  }
+
+  quitarCompra(id) {
+    const c = this.estado.cartera;
+    if (!c.compras.some((x) => x.id === id)) throw new ErrorDiario(`No existe la compra ${id}.`);
+    c.compras = c.compras.filter((x) => x.id !== id);
+    this.guardar();
+  }
+
+  /** Cambia los saldos indicados ({ usd, ars, usdt, btc }); los que no se mencionan quedan como estaban. */
+  fijarEfectivo(cambios) {
+    const e = this.estado.cartera.efectivo;
+    const nuevo = { ...e };
+    for (const [moneda, valor] of Object.entries(cambios)) {
+      if (!(moneda in e)) continue;
+      if (!finito(valor) || valor < 0) throw new ErrorDiario("Los saldos deben ser números iguales o mayores que cero.");
+      nuevo[moneda] = valor;
+    }
+    this.estado.cartera.efectivo = nuevo;
+    this.guardar();
+  }
+
+  /** Reemplaza toda la cartera (la usa la importación desde texto, así importar dos veces no duplica nada). */
+  reemplazarCartera(compras, efectivo, ahoraMs) {
+    const nueva = carteraVacia();
+    for (const datos of compras) nueva.compras.push(crearCompra(datos, ahoraMs, nueva.siguiente_id++));
+    nueva.efectivo = { ...nueva.efectivo, ...efectivo };
+    this.estado.cartera = sanearCartera(nueva, { estricto: true });
+    this.guardar();
+  }
+
+  /** Últimos precios de la cartera, para mostrarlos enseguida al abrir y cuando no hay conexión. */
+  guardarPrecios(precios) {
+    this.estado.precios = precios;
+    this.guardar();
+  }
+
   // --- Resultados ----------------------------------------------------------------------------
 
   static resultado(op, cfg) {
@@ -169,9 +216,15 @@ export class Almacen {
         throw new ErrorDiario("La copia tiene operaciones con datos inválidos; no se importó nada.");
       }
     }
+    let cartera;
+    try {
+      cartera = sanearCartera(datos.cartera, { estricto: true });
+    } catch (error) {
+      throw new ErrorDiario(error.message);
+    }
     const ids = datos.operaciones.map((o) => o.id);
     this.estado = {
-      ...this._vacio(), ...datos,
+      ...this._vacio(), ...datos, cartera, precios: null,
       siguiente_id: Math.max(datos.siguiente_id || 1, (ids.length ? Math.max(...ids) : 0) + 1),
     };
     this.guardar();

@@ -8,11 +8,13 @@ import { planOperativo } from "../motor/riesgo.js";
 import { olvidarCandidatas, procesarCiclo, procesarFalla } from "./alertas.js";
 import { Almacen, ErrorDiario } from "./almacen.js";
 import { desbloquearAudio, emitir, mantenerPantalla, pantallaEncendida, pantallaEncendidaDisponible, pedirPermiso, permisoNotificaciones } from "./avisos.js";
+import { leerTexto, valuar } from "./cartera.js";
 import { refrescarMercado } from "./datos.js";
 import { leerNumero } from "./entrada.js";
 import { crearGrafico, MARCOS_GRAFICO } from "./grafico.js";
+import { descargarPrecios, simboloUsd, tocaActualizar } from "./precios.js";
 import { seguirOperacion } from "./seguimiento.js";
-import { cabecera, hace, resultadoCalculadora, vistaDiario, vistaMas, vistaSenales } from "./vistas.js";
+import { cabecera, hace, resultadoCalculadora, vistaCartera, vistaDiario, vistaMas, vistaSenales } from "./vistas.js";
 
 const INTERVALO_MS = 60000;
 const HUECO_MS = 4 * 60000; // si pasó más que esto entre lecturas, la app estuvo dormida
@@ -32,7 +34,10 @@ const app = {
   mercado: null, analisis: null, senales: [], seguimientos: {},
   error: null, cargando: false, ultimo: 0, vista: "senales", marco: "gatillo", grafico: null,
   abiertos: new Set(), instalable: null,
+  precios: almacen.estado.precios, // últimos precios de la cartera: { cedears, mep, momento_acciones, momento_dolar, intento_fallido }
+  valuacion: null, errorCartera: null, avisoCartera: null,
 };
+const REINTENTO_CARTERA_MS = 2 * 60000; // si falla el servicio de precios, no insistir cada minuto
 
 // --- Avisos en pantalla ---------------------------------------------------------------------------------
 
@@ -85,7 +90,7 @@ function guardarAlertas(estado, ahoraMs) {
   app.almacen.guardar();
 }
 
-async function actualizar() {
+async function actualizar({ forzar = false } = {}) {
   if (app.cargando) return;
   app.cargando = true;
   pintarEstado();
@@ -101,10 +106,45 @@ async function actualizar() {
     const r = procesarFalla(app.almacen.estado.alertas, app.error, ahora);
     guardarAlertas(r.estado, app.almacen.estado.ultimo_ciclo ?? ahora);
     for (const aviso of r.avisos) await avisar(aviso);
-  } finally {
-    app.cargando = false;
-    render();
   }
+  await actualizarCartera({ forzar }); // aparte: un fallo de Binance no frena la cartera, ni al revés
+  app.cargando = false;
+  render();
+}
+
+// --- Cartera: precios que se actualizan solos -----------------------------------------------------------
+
+function pedidoCartera() {
+  const c = app.almacen.estado.cartera;
+  return { tickers: [...new Set(c.compras.map((x) => x.ticker))], necesitaDolar: c.efectivo.ars > 0 };
+}
+
+async function actualizarCartera({ forzar = false } = {}) {
+  const { tickers, necesitaDolar } = pedidoCartera();
+  if (!tickers.length && !necesitaDolar) { app.errorCartera = null; app.avisoCartera = null; return; }
+  const ahora = Date.now();
+  const p = app.precios ?? {};
+  const toca = tocaActualizar({
+    ultimoMs: tickers.length ? p.momento_acciones : p.momento_dolar, ahoraMs: ahora,
+    simbolosPedidos: tickers.map(simboloUsd), simbolosTenidos: Object.keys(p.cedears ?? {}), forzar,
+  }) || (necesitaDolar && !p.mep);
+  if (!toca) return;
+  if (!forzar && p.intento_fallido && ahora - p.intento_fallido < REINTENTO_CARTERA_MS) return;
+  const r = await descargarPrecios({ tickers, necesitaDolar });
+  const nuevo = { ...p, cedears: { ...(p.cedears ?? {}) } };
+  if (r.cedears) { Object.assign(nuevo.cedears, r.cedears); nuevo.momento_acciones = ahora; }
+  if (r.mep) { nuevo.mep = r.mep; nuevo.momento_dolar = ahora; }
+  nuevo.intento_fallido = r.errores.length ? ahora : null;
+  app.precios = nuevo;
+  app.errorCartera = r.errores.length ? r.errores.join(" ") : null;
+  // Un ticker que el servicio no conoce (mal escrito o sin CEDEAR en dólares) se avisa en lugar de quedar mudo.
+  const ausentes = r.cedears ? tickers.filter((t) => !(simboloUsd(t) in r.cedears)) : [];
+  app.avisoCartera = ausentes.length ? `No encontré el CEDEAR en dólares de ${ausentes.join(", ")} (${ausentes.map(simboloUsd).join(", ")}). Revisá el ticker.` : null;
+  app.almacen.guardarPrecios(nuevo);
+}
+
+function valuarCartera() {
+  app.valuacion = valuar(app.almacen.estado.cartera, { cedears: app.precios?.cedears ?? {}, mep: app.precios?.mep ?? null, btc: app.mercado?.mercado.precio ?? null });
 }
 
 /** Vuelve a calcular con los datos ya bajados (después de cambiar un ajuste o una operación). */
@@ -152,6 +192,8 @@ function render() {
   pintar($("#precio"), cabecera(app));
   pintar($("#v-senales"), vistaSenales(app));
   pintar($("#v-diario"), vistaDiario(app));
+  valuarCartera();
+  pintar($("#v-cartera"), vistaCartera(app, Date.now()));
   const abiertas = app.almacen.abiertas().length;
   const insignia = $("#cuenta-diario");
   insignia.textContent = abiertas;
@@ -183,7 +225,7 @@ function calcular() {
 
 function mostrarVista(nombre) {
   app.vista = nombre;
-  for (const v of ["senales", "grafico", "diario", "mas"]) {
+  for (const v of ["senales", "cartera", "grafico", "diario", "mas"]) {
     $(`#v-${v}`).hidden = v !== nombre;
     const boton = document.querySelector(`[data-vista="${v}"]`);
     if (v === nombre) boton.setAttribute("aria-current", "page"); else boton.removeAttribute("aria-current");
@@ -271,6 +313,88 @@ function dialogoStop(op) {
   });
 }
 
+// --- Diálogos de la cartera -----------------------------------------------------------------------------
+
+/** Después de cambiar la cartera: se muestra ya y los precios se piden en el momento (sin esperar el ciclo). */
+function cambioDeCartera() {
+  render();
+  actualizarCartera({ forzar: true }).then(render);
+}
+
+const textoOpcional = (datos, nombre, etiqueta) => (String(datos.get(nombre) ?? "").trim() ? numeroObligatorio(datos, nombre, etiqueta) : null);
+
+function dialogoCompra() {
+  abrirDialogo(html`<form method="dialog" class="formulario" novalidate>
+    <h2>Agregar una compra</h2>
+    <label>Ticker (sin la D final)<input name="ticker" autocapitalize="characters" autocomplete="off" placeholder="SPY"></label>
+    <label>Cantidad de CEDEAR<input name="cantidad" inputmode="decimal"></label>
+    <label>Precio unitario (USD)<input name="precio" inputmode="decimal"></label>
+    <label>Total que pagaste con comisión (opcional)<input name="total" inputmode="decimal"></label>
+    <p class="nota">Si cargás el total, el resultado cuenta la comisión. Si no, se calcula cantidad × precio.</p>
+    <p class="error" role="alert"></p>
+    <div class="acciones"><button type="button" class="boton" data-cancelar>Cancelar</button><button class="boton primario" type="submit">Guardar</button></div>
+  </form>`, (datos) => {
+    app.almacen.agregarCompra({
+      ticker: datos.get("ticker"), cantidad: numeroObligatorio(datos, "cantidad", "Cantidad"),
+      precio: numeroObligatorio(datos, "precio", "Precio"), total: textoOpcional(datos, "total", "Total"),
+    }, Date.now());
+    cambioDeCartera();
+    mensaje("Compra agregada.");
+  });
+}
+
+function dialogoEfectivo() {
+  const e = app.almacen.estado.cartera.efectivo;
+  abrirDialogo(html`<form method="dialog" class="formulario" novalidate>
+    <h2>Tus saldos</h2>
+    <label>Dólares para acciones (USD)<input name="usd" inputmode="decimal" value="${e.usd}"></label>
+    <label>Pesos ($)<input name="ars" inputmode="decimal" value="${e.ars}"></label>
+    <label>USDT<input name="usdt" inputmode="decimal" value="${e.usdt}"></label>
+    <label>Bitcoin (cantidad de BTC)<input name="btc" inputmode="decimal" value="${e.btc}"></label>
+    <label>…o el valor de tu Bitcoin hoy, en USD (opcional)<input name="btc_usd" inputmode="decimal" placeholder="Reemplaza a la cantidad"></label>
+    <p class="nota">Si indicás el valor en USD, Jarvis calcula la cantidad con el precio actual de Bitcoin.</p>
+    <p class="error" role="alert"></p>
+    <div class="acciones"><button type="button" class="boton" data-cancelar>Cancelar</button><button class="boton primario" type="submit">Guardar</button></div>
+  </form>`, (datos) => {
+    const saldo = (nombre, etiqueta) => textoOpcional(datos, nombre, etiqueta) ?? 0;
+    let btc = saldo("btc", "Bitcoin");
+    const btcUsd = textoOpcional(datos, "btc_usd", "Valor de Bitcoin");
+    if (btcUsd !== null) btc = cantidadDeBtc(btcUsd);
+    app.almacen.fijarEfectivo({ usd: saldo("usd", "Dólares"), ars: saldo("ars", "Pesos"), usdt: saldo("usdt", "USDT"), btc });
+    cambioDeCartera();
+    mensaje("Saldos guardados.");
+  });
+}
+
+/** Convierte un valor en dólares a cantidad de BTC con el precio de este momento (8 decimales, como Bitcoin). */
+function cantidadDeBtc(usd) {
+  const precio = app.mercado?.mercado.precio;
+  if (!(precio > 0)) throw new ErrorDiario("Esperá un momento a que cargue el precio de Bitcoin y probá de nuevo.");
+  return Math.round((usd / precio) * 1e8) / 1e8;
+}
+
+function dialogoImportarTexto() {
+  abrirDialogo(html`<form method="dialog" class="formulario" novalidate>
+    <h2>Pegar mi cartera</h2>
+    <p class="nota">Una línea por dato. <strong>Esto reemplaza tu cartera y tus saldos actuales.</strong></p>
+    <label>Tu cartera<textarea name="texto" rows="11" spellcheck="false" autocapitalize="off" placeholder="SPY 100 13,02 1309,88&#10;NVDA 100 7 704,24&#10;efectivo USD 14800&#10;efectivo ARS 8200000&#10;efectivo USDT 553&#10;BTC USD 1759,86"></textarea></label>
+    <p class="nota">Compras: TICKER cantidad precio [total pagado]. Saldos: «efectivo USD|ARS|USDT monto». Bitcoin: «BTC cantidad» o «BTC USD valor».</p>
+    <p class="error" role="alert"></p>
+    <div class="acciones"><button type="button" class="boton" data-cancelar>Cancelar</button><button class="boton primario" type="submit">Importar</button></div>
+  </form>`, (datos) => {
+    const r = leerTexto(datos.get("texto"));
+    if (r.errores.length) throw new ErrorDiario(r.errores.slice(0, 3).map((x) => `Línea ${x.linea}: ${x.motivo}`).join(" "));
+    if (!r.compras.length && !Object.keys(r.efectivo).length) throw new ErrorDiario("No encontré nada para importar.");
+    const c = app.almacen.estado.cartera;
+    if ((c.compras.length || Object.values(c.efectivo).some(Boolean)) && !confirm("Esto reemplaza tu cartera y tus saldos actuales. ¿Seguir?")) return;
+    const { btc_usd: btcUsd, ...saldos } = r.efectivo;
+    if (btcUsd !== undefined) saldos.btc = cantidadDeBtc(btcUsd);
+    app.almacen.reemplazarCartera(r.compras, saldos, Date.now());
+    cambioDeCartera();
+    mensaje(`Cartera importada: ${r.compras.length} compras.`);
+  });
+}
+
 // --- Acciones -------------------------------------------------------------------------------------------
 
 function descargarArchivo(nombre, texto) {
@@ -289,6 +413,14 @@ const acciones = {
   },
   nueva() {
     dialogoRegistrar({ perfil: "swing", entrada: app.mercado ? Math.round(app.mercado.mercado.precio * 100) / 100 : "", stop: "", unidades: "" });
+  },
+  "compra-nueva": dialogoCompra,
+  efectivo: dialogoEfectivo,
+  "importar-texto": dialogoImportarTexto,
+  "quitar-compra"(el) {
+    if (!confirm("¿Quitar esta compra de la cartera?")) return;
+    app.almacen.quitarCompra(Number(el.dataset.id));
+    cambioDeCartera();
   },
   "subir-stop": (el) => dialogoStop(app.almacen.operacion(Number(el.dataset.id))),
   cerrar: (el) => dialogoCerrar(app.almacen.operacion(Number(el.dataset.id)), Number(el.dataset.precio)),
@@ -382,7 +514,9 @@ document.addEventListener("change", async (evento) => {
       if (!confirm("Esto reemplaza el diario y los ajustes de este celular por los de la copia. ¿Seguir?")) return;
       app.almacen.importar(await evento.target.files[0].text());
       app.cfg = configDe(app.almacen);
+      app.precios = null;
       recalcular();
+      actualizarCartera({ forzar: true }).then(render);
       mensaje("Copia restaurada.");
     } catch (error) {
       mensaje(error.message, 4);
@@ -411,11 +545,11 @@ async function iniciar() {
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   await cargarCalendarioMacro();
   actualizar();
-  setInterval(actualizar, INTERVALO_MS);
+  setInterval(() => actualizar(), INTERVALO_MS);
   setInterval(pintarEstado, 5000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - app.ultimo > 30000) actualizar(); });
-  window.addEventListener("online", actualizar);
-  $("#actualizar").addEventListener("click", actualizar);
+  window.addEventListener("online", () => actualizar({ forzar: true }));
+  $("#actualizar").addEventListener("click", () => actualizar({ forzar: true }));
   pintar($("#marcos"), html`${MARCOS_GRAFICO.map(([clave, titulo]) => html`<button type="button" class="chip-boton" data-marco="${clave}" aria-pressed="${clave === app.marco}">${titulo}</button>`)}`);
 }
 

@@ -156,7 +156,7 @@ summary { cursor: pointer; font-weight: 700; font-size: 0.92rem; min-height: 28p
 .datos > div { min-width: 0; }
 .datos dt { color: var(--tinta-2); font-size: 0.78rem; }
 .datos dd { font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.datos small { color: var(--tinta-2); font-weight: 600; }
+.datos small, .pnl small { color: var(--tinta-2); font-weight: 600; white-space: nowrap; }
 
 .nota { color: var(--tinta-2); font-size: 0.82rem; }
 .motivo { font-size: 0.9rem; }
@@ -198,6 +198,27 @@ summary { cursor: pointer; font-weight: 700; font-size: 0.92rem; min-height: 28p
 .interruptor { display: flex !important; grid-template-columns: none; align-items: center; gap: 10px; font-weight: 600; min-height: 44px; }
 .interruptor input { width: 22px; height: 22px; }
 
+/* Cartera */
+.resumen .etiqueta { color: var(--tinta-2); font-size: 0.82rem; font-weight: 600; }
+.resumen .total { font-size: 2.1rem; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.pos > header h3 { margin: 0; font-size: 1.15rem; }
+.pos > header h3 small { color: var(--tinta-2); font-weight: 600; font-size: 0.8rem; }
+.pnl { display: inline-flex; align-items: center; gap: 4px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.pnl svg, .datos dd svg { width: 13px; height: 13px; flex: none; vertical-align: -1px; }
+.datos dd.sube, .datos dd.baja, .pnl.sube, .pnl.baja { font-weight: 800; }
+.boton.chico { min-height: 36px; padding: 4px 12px; font-size: 0.85rem; flex: none; }
+.reparto { display: flex; height: 14px; border-radius: 999px; overflow: hidden; border: 1px solid var(--borde); }
+.reparto i { display: block; height: 100%; }
+.leyenda { list-style: none; padding: 0; display: grid; gap: 6px; font-size: 0.92rem; }
+.leyenda li { display: grid; grid-template-columns: 14px 1fr auto; align-items: center; gap: 8px; }
+.leyenda i { width: 14px; height: 14px; border-radius: 4px; display: block; }
+.r-acciones { background: #256abf; }
+.r-usd { background: #5598e7; }
+.r-ars { background: #fab219; }
+.r-usdt { background: #0ca30c; }
+.r-btc { background: #f7931a; }
+textarea { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--eje); background: var(--plano); font: 0.92rem/1.4 ui-monospace, Consolas, monospace; resize: vertical; }
+
 .historial { list-style: none; padding: 0; display: grid; }
 .historial li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--linea); font-size: 0.9rem; }
 .historial li:first-child { border-top: 0; }
@@ -207,16 +228,16 @@ summary { cursor: pointer; font-weight: 700; font-size: 0.92rem; min-height: 28p
 /* Pestañas inferiores */
 .pestanas {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 6;
-  display: grid; grid-template-columns: repeat(4, 1fr);
+  display: grid; grid-template-columns: repeat(5, 1fr);
   background: var(--superficie); border-top: 1px solid var(--linea);
   padding-bottom: env(safe-area-inset-bottom);
 }
 .pestanas button {
-  position: relative; min-height: 56px; border: 0; background: none; font-weight: 700; font-size: 0.82rem; color: var(--tinta-2); cursor: pointer;
+  position: relative; min-height: 56px; border: 0; background: none; font-weight: 700; font-size: 0.76rem; color: var(--tinta-2); cursor: pointer; padding: 0 2px;
 }
 .pestanas button[aria-current="page"] { color: var(--acento-tinta); box-shadow: inset 0 3px 0 var(--acento-fuerte); }
-.marca-aviso { position: absolute; top: 10px; right: calc(50% - 38px); width: 10px; height: 10px; border-radius: 50%; background: var(--critico); }
-.cuenta { position: absolute; top: 8px; right: calc(50% - 40px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--acento-fuerte); color: #fff; font-size: 0.7rem; line-height: 18px; text-align: center; }
+.marca-aviso { position: absolute; top: 10px; right: calc(50% - 32px); width: 10px; height: 10px; border-radius: 50%; background: var(--critico); }
+.cuenta { position: absolute; top: 8px; right: calc(50% - 34px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--acento-fuerte); color: #fff; font-size: 0.7rem; line-height: 18px; text-align: center; }
 
 /* Carteles de aviso */
 .avisos { position: fixed; left: 8px; right: 8px; top: calc(8px + env(safe-area-inset-top)); z-index: 20; display: grid; gap: 8px; pointer-events: none; }

@@ -26,6 +26,7 @@
 
   <main>
     <section id="v-senales" aria-label="Señales"></section>
+    <section id="v-cartera" aria-label="Cartera" hidden></section>
     <section id="v-grafico" aria-label="Gráfico" hidden>
       <div id="marcos" class="marcos" role="group" aria-label="Marco temporal"></div>
       <p id="lectura-grafico" class="lectura" aria-live="off"></p>
@@ -38,6 +39,7 @@
 
   <nav class="pestanas" aria-label="Secciones">
     <button type="button" data-vista="senales" aria-current="page"><span>Señales</span><i id="marca-senales" class="marca-aviso" hidden aria-label="Hay señales activas"></i></button>
+    <button type="button" data-vista="cartera"><span>Cartera</span></button>
     <button type="button" data-vista="grafico"><span>Gráfico</span></button>
     <button type="button" data-vista="diario"><span>Diario</span><b id="cuenta-diario" class="cuenta" hidden>0</b></button>
     <button type="button" data-vista="mas"><span>Más</span></button>

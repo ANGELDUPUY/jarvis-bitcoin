@@ -49,15 +49,16 @@ export function interpretarTicker(t) {
   };
 }
 
-async function pedirJson(url, { fetchFn, reintentos = 2, esperar }) {
+/** Pide un JSON con reintentos. `servicio` solo cambia el nombre que aparece en los mensajes de error. */
+export async function pedirJson(url, { fetchFn, reintentos = 2, esperar, servicio = "Binance" }) {
   let ultimo;
   for (let intento = 0; intento <= reintentos; intento++) {
     try {
       const respuesta = await fetchFn(url, { signal: AbortSignal.timeout(15000) });
       if (respuesta.status === 429 || respuesta.status === 418) {
-        throw new ErrorDatos("Binance pidió frenar los pedidos. Probá de nuevo en un minuto.");
+        throw new ErrorDatos(`${servicio} pidió frenar los pedidos. Probá de nuevo en un minuto.`);
       }
-      if (!respuesta.ok) throw new ErrorDatos(`Binance respondió HTTP ${respuesta.status}.`);
+      if (!respuesta.ok) throw new ErrorDatos(`${servicio} respondió HTTP ${respuesta.status}.`);
       return await respuesta.json();
     } catch (error) {
       ultimo = error;
@@ -65,7 +66,7 @@ async function pedirJson(url, { fetchFn, reintentos = 2, esperar }) {
       if (intento < reintentos) await esperar(500 * 2 ** intento);
     }
   }
-  throw ultimo instanceof ErrorDatos ? ultimo : new ErrorDatos("No hay conexión con Binance. Revisá tu internet.");
+  throw ultimo instanceof ErrorDatos ? ultimo : new ErrorDatos(`No hay conexión con ${servicio}. Revisá tu internet.`);
 }
 
 const DURACION = { "15m": 900000, "1h": 3600000, gatillo: 14400000, diario: 86400000, semanal: 604800000 };

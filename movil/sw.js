@@ -1,8 +1,8 @@
 // Guarda la interfaz y el motor para que la app abra sin conexión. Los precios siempre vienen de Binance en vivo.
 // Para publicar una versión nueva, subir el número de VERSION: así los celulares se actualizan.
-const VERSION = "jarvis-movil-v1";
+const VERSION = "jarvis-movil-v2";
 const ARCHIVOS = [
-  "./", "index.html", "movil.css", "app.js", "almacen.js", "alertas.js", "avisos.js", "datos.js", "entrada.js", "grafico.js", "seguimiento.js", "vistas.js", "manifest.webmanifest",
+  "./", "index.html", "movil.css", "app.js", "almacen.js", "alertas.js", "avisos.js", "cartera.js", "datos.js", "entrada.js", "grafico.js", "precios.js", "seguimiento.js", "vistas.js", "manifest.webmanifest",
   "../html.js", "../iconos.js", "../comunes.js", "../icono.svg", "../icono-192.png", "../icono-512.png",
   "../vendor/lightweight-charts.standalone.production.js",
   "../motor/analisis.js", "../motor/config.js", "../motor/corto.js", "../motor/formato.js", "../motor/indicadores.js", "../motor/lectura.js", "../motor/macro.js",

@@ -5,6 +5,7 @@ import { icono } from "../iconos.js";
 import { numero, precio as p } from "../motor/formato.js";
 import { nivelDe } from "./alertas.js";
 import { Almacen } from "./almacen.js";
+import { mercadoAbierto } from "./precios.js";
 
 const abierto = (estado, clave, porDefecto = false) => seguro((estado.abiertos.has(clave) || (porDefecto && !estado.abiertos.has(`!${clave}`))) ? " open" : "");
 const signo = (x, dec = 2) => (x > 0 ? "+" : "") + numero(x, dec);
@@ -159,6 +160,90 @@ export function vistaDiario(estado) {
       })}</ul>` : ""}`;
 }
 
+// --- Cartera --------------------------------------------------------------------------------------------
+
+const usd = (x) => (x === null || x === undefined ? "–" : `USD ${numero(x, 2)}`);
+const usdConSigno = (x) => (x === null || x === undefined ? "–" : `${x > 0 ? "+" : x < 0 ? "−" : ""}USD ${numero(Math.abs(x), 2)}`);
+const pctConSigno = (x) => (x === null || x === undefined ? "" : `${x > 0 ? "+" : x < 0 ? "−" : ""}${numero(Math.abs(x), 2)} %`);
+const iconoPnl = (x) => (x > 0 ? icono("arriba") : x < 0 ? icono("abajo") : icono("plano"));
+
+function lotes(estado, pos) {
+  const k = `lotes:${pos.ticker}`;
+  return html`<details data-k="${k}"${abierto(estado, k)}><summary>Mis compras (${pos.compras.length})</summary>
+    <ul class="historial">${pos.compras.map((c) => html`<li>
+      <span><strong>${numero(c.cantidad, 0)} × ${numero(c.precio, 2)}</strong><small>${fechaCorta(c.fecha, estado.cfg.zona_horaria)} · pagaste ${usd(c.total)}${c.total_estimado ? " (sin comisión: lo cargaste sin total)" : ""}</small></span>
+      <button type="button" class="boton chico" data-accion="quitar-compra" data-id="${c.id}" aria-label="Quitar la compra de ${pos.ticker}">Quitar</button></li>`)}</ul></details>`;
+}
+
+function tarjetaPosicion(estado, pos) {
+  return html`<article class="tarjeta pos">
+    <header>
+      <h3>${pos.ticker} <small>${numero(pos.cantidad, 0)} CEDEAR</small></h3>
+      <span class="pnl ${clasePnl(pos.pnl)}">${pos.pnl === null ? "Sin precio" : html`${iconoPnl(pos.pnl)}${usdConSigno(pos.pnl)} <small>${pctConSigno(pos.pnl_pct)}</small>`}</span>
+    </header>
+    <dl class="datos">
+      <div><dt>Compraste (promedio)</dt><dd>${numero(pos.promedio, 2)}</dd></div>
+      <div><dt>Precio ahora</dt><dd>${pos.precio === null ? "–" : numero(pos.precio, 2)}</dd></div>
+      <div><dt>Valor hoy</dt><dd>${usd(pos.valor)}</dd></div>
+      <div><dt>Invertido</dt><dd>${usd(pos.costo)}</dd></div>
+      <div><dt>Hoy</dt><dd class="${clasePnl(pos.var_dia_pct)}">${pos.var_dia_pct === null ? "–" : pctConSigno(pos.var_dia_pct)}</dd></div>
+      <div><dt>Peso en acciones</dt><dd>${pos.peso_pct === null ? "–" : `${numero(pos.peso_pct, 1)} %`}</dd></div>
+    </dl>
+    ${lotes(estado, pos)}
+  </article>`;
+}
+
+export function vistaCartera(estado, ahoraMs) {
+  const c = estado.almacen.estado.cartera;
+  const e = c.efectivo;
+  const vacia = !c.compras.length && !(e.usd || e.ars || e.usdt || e.btc);
+  const acciones = html`<div class="acciones">
+    <button class="boton primario" data-accion="compra-nueva">+ Compra</button>
+    <button class="boton" data-accion="efectivo">Saldos</button>
+    <button class="boton" data-accion="importar-texto">Pegar mi cartera</button></div>`;
+  if (vacia) {
+    return html`<section class="tarjeta"><h2>Tu cartera</h2>
+      <p>Cargá tus acciones (CEDEAR en dólares) y tus saldos y Jarvis te muestra cómo van, con el precio de mercado actualizado solo.</p>
+      ${acciones}
+      <p class="nota">Lo más rápido es «Pegar mi cartera»: una línea por compra, por ejemplo <strong>SPY 100 13,02 1309,88</strong> (ticker, cantidad, precio unitario y, si querés, lo que pagaste en total con comisión).</p></section>`;
+  }
+  const v = estado.valuacion;
+  const guardados = estado.precios;
+  const abierta = mercadoAbierto(ahoraMs);
+  const edad = guardados?.momento_acciones ? hace(guardados.momento_acciones, ahoraMs) : null;
+  const a = v.acciones;
+  return html`
+    ${estado.errorCartera ? html`<p class="banda critico">${icono("cruz")}<span>No se pudo actualizar: ${estado.errorCartera}${edad ? ` Se muestran los precios de ${edad}.` : ""}</span></p>` : ""}
+    ${estado.avisoCartera ? html`<p class="banda alerta">${icono("reloj")}<span>${estado.avisoCartera}</span></p>` : ""}
+    ${v.faltan.length ? html`<p class="banda alerta">${icono("reloj")}<span>Todavía falta: ${v.faltan.join(", ")}. El total no los incluye.</span></p>` : ""}
+    <section class="tarjeta resumen" aria-label="Resumen de la cartera">
+      <p class="etiqueta">Tu cartera, estimada en dólares</p>
+      <p class="total">${usd(v.total_usd)}</p>
+      <dl class="datos">
+        <div><dt>Acciones valen</dt><dd>${usd(a.valor)}</dd></div>
+        <div><dt>Invertido en acciones</dt><dd>${usd(a.costo)}</dd></div>
+        <div><dt>Resultado de las acciones</dt><dd class="${clasePnl(a.pnl)}">${iconoPnl(a.pnl)}${usdConSigno(a.pnl)} <small>${pctConSigno(a.pnl_pct)}</small></dd></div>
+        <div><dt>Hoy</dt><dd class="${clasePnl(a.dia_usd)}">${a.dia_pct === null ? "–" : html`${usdConSigno(a.dia_usd)} <small>${pctConSigno(a.dia_pct)}</small>`}</dd></div>
+      </dl>
+      <p class="nota">${edad ? `Acciones: precios ${edad}. ` : ""}Bolsa argentina ${abierta ? "abierta" : "cerrada"} (horario habitual, sin feriados). Se actualiza sola con la app abierta: acciones cada ${abierta ? 5 : 30} minutos y Bitcoin cada minuto.</p>
+    </section>
+    ${acciones}
+    ${v.posiciones.map((pos) => tarjetaPosicion(estado, pos))}
+    <section class="tarjeta"><h2>Saldos y otros activos</h2>
+      <ul class="historial">
+        <li><span>Dólares para acciones</span><span>${usd(e.usd)}</span></li>
+        <li><span>Pesos<small>${v.efectivo.mep_venta ? `a dólar MEP ${numero(v.efectivo.mep_venta, 2)}` : "falta el dólar MEP"}</small></span><span>$ ${numero(e.ars, 2)}<small>${v.efectivo.ars_en_usd === null ? "" : `≈ ${usd(v.efectivo.ars_en_usd)}`}</small></span></li>
+        <li><span>USDT<small>se cuenta 1 USDT = 1 USD</small></span><span>${numero(e.usdt, 2)}</span></li>
+        <li><span>Bitcoin<small>${numero(e.btc, 8)} BTC</small></span><span>${usd(v.efectivo.btc_en_usd)}</span></li>
+      </ul>
+    </section>
+    ${v.distribucion.length ? html`<section class="tarjeta"><h2>Cómo está repartida</h2>
+      <div class="reparto" role="img" aria-label="Reparto: ${v.distribucion.map((d) => `${d.etiqueta} ${numero(d.pct, 0)} %`).join(", ")}">
+        ${v.distribucion.map((d) => html`<i class="r-${d.clave}" style="width:${Math.max(d.pct, 0.5)}%"></i>`)}</div>
+      <ul class="leyenda">${v.distribucion.map((d) => html`<li><i class="r-${d.clave}"></i><span>${d.etiqueta}</span><strong>${numero(d.pct, 1)} %</strong></li>`)}</ul></section>` : ""}
+    <p class="nota">Los precios vienen de data912 (CEDEAR en dólares MEP, ticker terminado en D) y de dolarapi (dólar MEP), servicios gratuitos de la comunidad que pueden fallar o demorarse. «Valor hoy» usa el último precio operado: al vender vas a pagar comisión y diferencia de precio. Es un seguimiento informativo, no una recomendación de inversión.</p>`;
+}
+
 // --- Más ------------------------------------------------------------------------------------------------
 
 export function vistaMas(estado, extra) {
@@ -208,7 +293,7 @@ export function vistaMas(estado, extra) {
     </section>
 
     <section class="tarjeta"><h2>Copia de seguridad</h2>
-      <p class="nota">Tu diario y tus ajustes viven solo en este celular. Si borrás los datos del navegador o cambiás de teléfono, se pierden: guardá una copia de vez en cuando.</p>
+      <p class="nota">Tu diario, tu cartera y tus ajustes viven solo en este celular. Si borrás los datos del navegador o cambiás de teléfono, se pierden: guardá una copia de vez en cuando.</p>
       <p class="nota">${extra.persistente ? "Los datos se están guardando en este celular." : html`<strong class="baja">Este navegador no permite guardar datos: no se va a recordar nada al cerrar.</strong>`}</p>
       <div class="acciones"><button class="boton" data-accion="exportar">Guardar copia</button><button class="boton" data-accion="importar">Restaurar copia</button></div>
       <input type="file" id="archivo" accept="application/json,.json" hidden>
