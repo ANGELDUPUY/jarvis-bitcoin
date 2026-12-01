@@ -193,18 +193,22 @@ function tarjetaPosicion(estado, pos) {
   </article>`;
 }
 
-export function vistaCartera(estado, ahoraMs) {
-  const c = estado.almacen.estado.cartera;
-  const e = c.efectivo;
-  const vacia = !c.compras.length && !(e.usd || e.ars || e.usdt || e.btc);
-  const acciones = html`<div class="acciones">
+const carteraVacia = (c) => !c.compras.length && !(c.efectivo.usd || c.efectivo.ars || c.efectivo.usdt || c.efectivo.btc);
+
+const BOTONES_CARTERA = html`<div class="acciones">
     <button class="boton primario" data-accion="compra-nueva">+ Compra</button>
     <button class="boton" data-accion="efectivo">Saldos</button>
     <button class="boton" data-accion="importar-texto">Pegar mi cartera</button></div>`;
-  if (vacia) {
+
+/** La cartera está vacía: el gráfico de evolución y el resto no se muestran. */
+export const carteraSinDatos = (estado) => carteraVacia(estado.almacen.estado.cartera);
+
+/** Parte de arriba de la pestaña Cartera: avisos, resumen y botones. */
+export function carteraArriba(estado, ahoraMs) {
+  if (carteraSinDatos(estado)) {
     return html`<section class="tarjeta"><h2>Tu cartera</h2>
       <p>Cargá tus acciones (CEDEAR en dólares) y tus saldos y Jarvis te muestra cómo van, con el precio de mercado actualizado solo.</p>
-      ${acciones}
+      ${BOTONES_CARTERA}
       <p class="nota">Lo más rápido es «Pegar mi cartera»: una línea por compra, por ejemplo <strong>SPY 100 13,02 1309,88</strong> (ticker, cantidad, precio unitario y, si querés, lo que pagaste en total con comisión).</p></section>`;
   }
   const v = estado.valuacion;
@@ -227,8 +231,43 @@ export function vistaCartera(estado, ahoraMs) {
       </dl>
       <p class="nota">${edad ? `Acciones: precios ${edad}. ` : ""}Bolsa argentina ${abierta ? "abierta" : "cerrada"} (horario habitual, sin feriados). Se actualiza sola con la app abierta: acciones cada ${abierta ? 5 : 30} minutos y Bitcoin cada minuto.</p>
     </section>
-    ${acciones}
+    ${BOTONES_CARTERA}`;
+}
+
+/** Torta del reparto: cada porción es un círculo con un trazo del largo de su porcentaje (la circunferencia mide 100). */
+function torta(distribucion, total) {
+  let acumulado = 0;
+  const porciones = distribucion.map((d) => {
+    const trazo = html`<circle class="d-${d.clave}" r="15.9155" cx="21" cy="21" fill="none" stroke-width="7" stroke-dasharray="${Math.max(d.pct - 0.4, 0.1)} ${100 - Math.max(d.pct - 0.4, 0.1)}" stroke-dashoffset="${25 - acumulado}"/>`;
+    acumulado += d.pct;
+    return trazo;
+  });
+  return html`<svg class="torta" viewBox="0 0 42 42" role="img" aria-label="Reparto: ${distribucion.map((d) => `${d.etiqueta} ${numero(d.pct, 0)} %`).join(", ")}">
+    <circle r="15.9155" cx="21" cy="21" fill="none" stroke="var(--hundido)" stroke-width="7"/>${porciones}
+    <text x="21" y="20.2" text-anchor="middle" class="torta-chico">Total</text><text x="21" y="25.6" text-anchor="middle" class="torta-grande">${numero(total, 0)}</text></svg>`;
+}
+
+/** Barras horizontales: cuánto ganó o perdió cada posición respecto de lo que pagaste. */
+function barrasResultado(posiciones) {
+  const con = posiciones.filter((p) => p.pnl_pct !== null);
+  if (!con.length) return "";
+  const escala = Math.max(1, ...con.map((p) => Math.abs(p.pnl_pct)));
+  return html`<section class="tarjeta"><h2>Resultado de cada posición</h2>
+    <p class="nota">Cuánto ganó o perdió cada una respecto de lo que pagaste (en %).</p>
+    <ul class="barras" role="list">${con.map((p) => html`<li>
+      <span class="barras-t">${p.ticker}</span>
+      <span class="barras-pista" role="img" aria-label="${p.ticker}: ${pctConSigno(p.pnl_pct)}"><i class="${p.pnl_pct < 0 ? "baja" : "sube"}" style="width:${Math.min(Math.abs(p.pnl_pct) / escala, 1) * 50}%"></i></span>
+      <strong class="${clasePnl(p.pnl_pct)}">${pctConSigno(p.pnl_pct)}</strong></li>`)}</ul></section>`;
+}
+
+/** Parte de abajo de la pestaña Cartera: posiciones, gráficos, saldos y simulador. */
+export function carteraAbajo(estado) {
+  if (carteraSinDatos(estado)) return html``;
+  const v = estado.valuacion;
+  const e = estado.almacen.estado.cartera.efectivo;
+  return html`
     ${v.posiciones.map((pos) => tarjetaPosicion(estado, pos))}
+    ${barrasResultado(v.posiciones)}
     <section class="tarjeta"><h2>Saldos y otros activos</h2>
       <ul class="historial">
         <li><span>Dólares para acciones</span><span>${usd(e.usd)}</span></li>
@@ -238,10 +277,37 @@ export function vistaCartera(estado, ahoraMs) {
       </ul>
     </section>
     ${v.distribucion.length ? html`<section class="tarjeta"><h2>Cómo está repartida</h2>
-      <div class="reparto" role="img" aria-label="Reparto: ${v.distribucion.map((d) => `${d.etiqueta} ${numero(d.pct, 0)} %`).join(", ")}">
-        ${v.distribucion.map((d) => html`<i class="r-${d.clave}" style="width:${Math.max(d.pct, 0.5)}%"></i>`)}</div>
-      <ul class="leyenda">${v.distribucion.map((d) => html`<li><i class="r-${d.clave}"></i><span>${d.etiqueta}</span><strong>${numero(d.pct, 1)} %</strong></li>`)}</ul></section>` : ""}
+      <div class="reparto-fila">${torta(v.distribucion, v.total_usd)}
+        <ul class="leyenda">${v.distribucion.map((d) => html`<li><i class="r-${d.clave}"></i><span>${d.etiqueta}</span><strong>${numero(d.pct, 1)} %</strong></li>`)}</ul></div></section>` : ""}
+    <section class="tarjeta"><h2>¿Y si compro?</h2>
+      <p class="nota">Calculá cómo quedaría el reparto si usaras parte de tus dólares para comprar algo. Es solo un cálculo: no guarda nada ni es una recomendación.</p>
+      <button class="boton" data-accion="simular">Simular una compra</button></section>
     <p class="nota">Los precios vienen de data912 (CEDEAR en dólares MEP, ticker terminado en D) y de dolarapi (dólar MEP), servicios gratuitos de la comunidad que pueden fallar o demorarse. «Valor hoy» usa el último precio operado: al vender vas a pagar comisión y diferencia de precio. Es un seguimiento informativo, no una recomendación de inversión.</p>`;
+}
+
+/** Resultado del simulador: cómo cambia el reparto si se hiciera la compra. */
+export function resultadoSimulacion(s) {
+  const fila = (nombre, antes, despues, formato) => html`<tr><th scope="row">${nombre}</th><td>${formato(antes)}</td><td>${formato(despues)}</td></tr>`;
+  const pct = (x) => (x === undefined || x === null ? "–" : `${numero(x, 1)} %`);
+  const parte = (v, clave) => v.distribucion.find((d) => d.clave === clave)?.pct ?? 0;
+  const nueva = s.despues.posiciones.find((p) => p.ticker === s.compra.ticker);
+  const aviso = s.excede_saldo
+    ? html`<p class="banda alerta">${icono("reloj")}<span>Pedís ${numero(s.compra.cantidad, 0)} ${s.compra.ticker} (${usd(s.costo)}) y tu saldo en dólares es ${usd(s.antes.efectivo.usd)}: te faltarían ${usd(s.falta)}.${s.simulada ? ` Abajo se calcula lo que sí alcanza: ${numero(s.simulada.cantidad, 0)}.` : " No alcanza ni para una unidad."}</span></p>`
+    : "";
+  if (!s.simulada) return aviso;
+  return html`
+    ${aviso}
+    <p><strong>${numero(s.simulada.cantidad, 0)} ${s.compra.ticker}</strong> a ${numero(s.compra.precio, 2)} = ${usd(s.simulada.total)}${s.precio_de_mercado ? "" : " (sin precio de mercado: se valúa al precio que escribiste)"}</p>
+    <div class="desplazable"><table class="comparar"><thead><tr><th></th><th>Antes</th><th>Después</th></tr></thead><tbody>
+      ${fila("Dólares para acciones", s.antes.efectivo.usd, s.despues.efectivo.usd, usd)}
+      ${fila("Valor en acciones", s.antes.acciones.valor, s.despues.acciones.valor, usd)}
+      ${fila("Acciones sobre el total", parte(s.antes, "acciones"), parte(s.despues, "acciones"), pct)}
+      ${fila("Dólares sobre el total", parte(s.antes, "usd"), parte(s.despues, "usd"), pct)}
+      ${nueva ? fila(`${s.compra.ticker} sobre el total`, s.antes.posiciones.find((p) => p.ticker === s.compra.ticker)?.peso_total_pct ?? 0, nueva.peso_total_pct, pct) : ""}
+      ${fila("Mayor posición (de las acciones)", Math.max(0, ...s.antes.posiciones.map((p) => p.peso_pct ?? 0)), Math.max(0, ...s.despues.posiciones.map((p) => p.peso_pct ?? 0)), pct)}
+      ${fila("Total de la cartera", s.antes.total_usd, s.despues.total_usd, usd)}
+    </tbody></table></div>
+    <p class="nota">Si el precio que escribiste difiere del de mercado, el total cambia por esa diferencia.</p>`;
 }
 
 // --- Más ------------------------------------------------------------------------------------------------

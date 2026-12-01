@@ -2,6 +2,7 @@
 // Todo queda en este navegador: se puede exportar una copia a un archivo y volver a importarla.
 import { estadoInicial } from "./alertas.js";
 import { carteraVacia, crearCompra, sanearCartera } from "./cartera.js";
+import { agregarEvento, agregarInstantanea, sanearEventos, sanearHistorial } from "./historial.js";
 
 const CLAVE = "jarvis-movil-v1";
 const VERSION = 1;
@@ -20,7 +21,7 @@ export class Almacen {
   }
 
   _vacio() {
-    return { version: VERSION, siguiente_id: 1, operaciones: [], config: {}, alertas: estadoInicial(), ntfy_tema: "", cartera: carteraVacia(), precios: null };
+    return { version: VERSION, siguiente_id: 1, operaciones: [], config: {}, alertas: estadoInicial(), ntfy_tema: "", cartera: carteraVacia(), precios: null, historial_cartera: [], eventos_cartera: [] };
   }
 
   _cargar() {
@@ -29,7 +30,10 @@ export class Almacen {
       if (!crudo) return this._vacio();
       const datos = JSON.parse(crudo);
       if (!datos || !Array.isArray(datos.operaciones)) throw new Error("formato");
-      return { ...this._vacio(), ...datos, cartera: sanearCartera(datos.cartera) };
+      return {
+        ...this._vacio(), ...datos, cartera: sanearCartera(datos.cartera),
+        historial_cartera: sanearHistorial(datos.historial_cartera), eventos_cartera: sanearEventos(datos.eventos_cartera),
+      };
     } catch {
       return this._vacio();
     }
@@ -160,6 +164,21 @@ export class Almacen {
     this.guardar();
   }
 
+  /** Guarda una foto del valor de la cartera (como máximo una cada 5 minutos, salvo `forzar`). */
+  registrarInstantanea(foto, ahoraMs, opciones) {
+    const nueva = agregarInstantanea(this.estado.historial_cartera, foto, ahoraMs, opciones);
+    if (nueva === this.estado.historial_cartera) return false;
+    this.estado.historial_cartera = nueva;
+    this.guardar();
+    return true;
+  }
+
+  /** Deja una marca en el gráfico («agregaste una compra») para no confundir un salto de carga con una ganancia. */
+  registrarEvento(texto, ahoraMs) {
+    this.estado.eventos_cartera = agregarEvento(this.estado.eventos_cartera, texto, ahoraMs);
+    this.guardar();
+  }
+
   /** Últimos precios de la cartera, para mostrarlos enseguida al abrir y cuando no hay conexión. */
   guardarPrecios(precios) {
     this.estado.precios = precios;
@@ -225,6 +244,7 @@ export class Almacen {
     const ids = datos.operaciones.map((o) => o.id);
     this.estado = {
       ...this._vacio(), ...datos, cartera, precios: null,
+      historial_cartera: sanearHistorial(datos.historial_cartera), eventos_cartera: sanearEventos(datos.eventos_cartera),
       siguiente_id: Math.max(datos.siguiente_id || 1, (ids.length ? Math.max(...ids) : 0) + 1),
     };
     this.guardar();

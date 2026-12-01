@@ -124,7 +124,37 @@ export function valuar(cartera, mercado) {
   ];
   const total = partes.reduce((s, [, , v]) => s + (v ?? 0), 0);
   const distribucion = partes.filter(([, , v]) => v !== null && v > 0).map(([clave, etiqueta, usd]) => ({ clave, etiqueta, usd, pct: total > 0 ? (usd / total) * 100 : 0 }));
+  for (const p of posiciones) p.peso_total_pct = p.valor !== null && total > 0 ? (p.valor / total) * 100 : null;
   return { posiciones, acciones, efectivo, total_usd: total, distribucion, faltan: [...new Set(faltan)], completo: faltan.length === 0 };
+}
+
+/**
+ * «¿Y si compro?»: cómo quedaría el reparto si se compra esto con el saldo en dólares. Es solo un cálculo: no guarda nada.
+ * Si el CEDEAR ya tiene precio de mercado, el valor "después" usa ese precio; si no, usa el precio escrito.
+ */
+export function simularCompra(cartera, mercado, { ticker, cantidad, precio }, ahoraMs) {
+  const compra = crearCompra({ ticker, cantidad, precio }, ahoraMs, -1);
+  const simbolo = simboloUsd(compra.ticker);
+  const antes = valuar(cartera, mercado);
+  const saldo = cartera.efectivo.usd;
+  const excede = compra.total > saldo + 1e-9;
+  // Si el saldo no alcanza, se simula lo que sí alcanza (CEDEAR enteros): comprar sin plata inflaría el total.
+  let simulada = compra;
+  if (excede) {
+    const posibles = Math.floor(saldo / precio + 1e-9);
+    simulada = posibles >= 1 ? crearCompra({ ticker, cantidad: posibles, precio }, ahoraMs, -1) : null;
+  }
+  const hipotetica = structuredClone(cartera);
+  if (simulada) {
+    hipotetica.compras.push(simulada);
+    hipotetica.efectivo.usd = Math.max(0, saldo - simulada.total);
+  }
+  const conPrecio = mercado.cedears?.[simbolo] ? mercado : { ...mercado, cedears: { ...mercado.cedears, [simbolo]: { c: precio, bid: precio, ask: precio, pct: null } } };
+  const despues = valuar(hipotetica, conPrecio);
+  return {
+    compra, simulada, costo: compra.total, excede_saldo: excede, falta: Math.max(0, compra.total - saldo),
+    antes, despues, precio_de_mercado: Boolean(mercado.cedears?.[simbolo]),
+  };
 }
 
 // --- Importar desde texto ---------------------------------------------------------------------------------

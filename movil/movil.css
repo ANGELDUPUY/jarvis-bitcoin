@@ -26,6 +26,8 @@
   --ema50: #256abf;
   --ema200: #0d366b;
   --volumen: rgba(137, 135, 129, 0.45);
+  --area-sube: rgba(0, 131, 0, 0.28);
+  --area-baja: rgba(227, 73, 72, 0.28);
   --radio: 14px;
   --fuente: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
@@ -92,6 +94,7 @@ button, input, select { font: inherit; color: inherit; }
 
 main { padding: 12px 16px 16px; max-width: 640px; margin: 0 auto; display: grid; gap: 12px; }
 main > section { display: grid; gap: 12px; align-content: start; min-width: 0; }
+#v-cartera { gap: 12px; }
 h2 { font-size: 1.05rem; }
 h3 { font-size: 0.95rem; margin-top: 4px; }
 
@@ -207,8 +210,35 @@ summary { cursor: pointer; font-weight: 700; font-size: 0.92rem; min-height: 28p
 .pnl svg, .datos dd svg { width: 13px; height: 13px; flex: none; vertical-align: -1px; }
 .datos dd.sube, .datos dd.baja, .pnl.sube, .pnl.baja { font-weight: 800; }
 .boton.chico { min-height: 36px; padding: 4px 12px; font-size: 0.85rem; flex: none; }
-.reparto { display: flex; height: 14px; border-radius: 999px; overflow: hidden; border: 1px solid var(--borde); }
-.reparto i { display: block; height: 100%; }
+.columna { display: grid; gap: 12px; min-width: 0; }
+#evol-series, #evol-periodos { flex-wrap: wrap; overflow: visible; }
+#evol-series .chip-boton, #evol-periodos .chip-boton { padding: 6px 12px; min-height: 38px; }
+.grafico-cartera { height: 240px; border: 1px solid var(--borde); border-radius: var(--radio); overflow: hidden; background: var(--superficie); }
+.desplazable { overflow-x: auto; }
+.reparto-fila { display: grid; grid-template-columns: 140px 1fr; align-items: center; gap: 14px; }
+.torta { width: 140px; height: 140px; transform: rotate(0deg); }
+.torta circle { transition: none; }
+.torta-chico { font-size: 3.4px; fill: var(--tinta-2); font-weight: 600; }
+.torta-grande { font-size: 5px; fill: var(--tinta); font-weight: 800; }
+.d-acciones { stroke: #256abf; }
+.d-usd { stroke: #5598e7; }
+.d-ars { stroke: #fab219; }
+.d-usdt { stroke: #0ca30c; }
+.d-btc { stroke: #f7931a; }
+.barras { list-style: none; padding: 0; display: grid; gap: 10px; }
+.barras li { display: grid; grid-template-columns: 52px 1fr auto; align-items: center; gap: 10px; font-size: 0.92rem; }
+.barras-t { font-weight: 800; }
+.barras-pista { position: relative; height: 16px; background: var(--hundido); border-radius: 8px; overflow: hidden; }
+.barras-pista::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: var(--eje); }
+.barras-pista i { position: absolute; top: 0; bottom: 0; }
+.barras-pista i.sube { left: 50%; background: var(--vela-sube); }
+.barras-pista i.baja { right: 50%; background: var(--vela-baja); }
+.barras strong { min-width: 72px; text-align: right; font-variant-numeric: tabular-nums; }
+.comparar { width: 100%; border-collapse: collapse; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.comparar th, .comparar td { padding: 7px 6px; border-top: 1px solid var(--linea); text-align: right; }
+.comparar thead th { border-top: 0; color: var(--tinta-2); font-size: 0.8rem; }
+.comparar tbody th { text-align: left; font-weight: 600; }
+#resultado-sim { display: grid; gap: 8px; }
 .leyenda { list-style: none; padding: 0; display: grid; gap: 6px; font-size: 0.92rem; }
 .leyenda li { display: grid; grid-template-columns: 14px 1fr auto; align-items: center; gap: 8px; }
 .leyenda i { width: 14px; height: 14px; border-radius: 4px; display: block; }

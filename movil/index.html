@@ -26,7 +26,18 @@
 
   <main>
     <section id="v-senales" aria-label="Señales"></section>
-    <section id="v-cartera" aria-label="Cartera" hidden></section>
+    <section id="v-cartera" aria-label="Cartera" hidden>
+      <div id="cartera-arriba" class="columna"></div>
+      <section id="cartera-evolucion" class="tarjeta" aria-label="Evolución del capital" hidden>
+        <h2>Cómo fluctúa tu capital</h2>
+        <div id="evol-series" class="marcos" role="group" aria-label="Qué mostrar"></div>
+        <div id="evol-periodos" class="marcos" role="group" aria-label="Período"></div>
+        <p id="evol-resumen" class="nota" aria-live="polite"></p>
+        <div id="evol-grafico" class="grafico-cartera" hidden></div>
+        <p class="nota">Se arma con fotos del valor cada 5 minutos <strong>mientras la app está abierta</strong>: si la cerrás, no registra lo que pasó. Las marcas ● (Compra, Saldos, Carga) indican que cambiaste la cartera: ese salto es una carga tuya, no una ganancia. Verde: por encima del valor con que arranca el período; rojo: por debajo.</p>
+      </section>
+      <div id="cartera-abajo" class="columna"></div>
+    </section>
     <section id="v-grafico" aria-label="Gráfico" hidden>
       <div id="marcos" class="marcos" role="group" aria-label="Marco temporal"></div>
       <p id="lectura-grafico" class="lectura" aria-live="off"></p>
