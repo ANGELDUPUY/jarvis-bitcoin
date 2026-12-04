@@ -211,8 +211,19 @@ summary { cursor: pointer; font-weight: 700; font-size: 0.92rem; min-height: 28p
 .datos dd.sube, .datos dd.baja, .pnl.sube, .pnl.baja { font-weight: 800; }
 .boton.chico { min-height: 36px; padding: 4px 12px; font-size: 0.85rem; flex: none; }
 .columna { display: grid; gap: 12px; min-width: 0; }
+.segmentado { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--eje); border-radius: 12px; overflow: hidden; background: var(--plano); }
+.segmentado button { min-height: 42px; border: 0; background: none; font-weight: 700; font-size: 0.9rem; color: var(--tinta-2); cursor: pointer; padding: 6px 8px; }
+.segmentado button + button { border-left: 1px solid var(--eje); }
+.segmentado button[aria-pressed="true"] { background: var(--acento-fuerte); color: #fff; }
+.resumen-evol { font-size: 0.92rem; line-height: 1.5; }
+.resumen-evol strong.sube { color: var(--sube-texto); }
+.resumen-evol strong.baja { color: var(--baja-texto); }
+.pos.btc { border-left: 4px solid #f7931a; }
+.barras strong small { display: block; font-size: 0.74rem; font-weight: 600; color: var(--tinta-2); white-space: nowrap; }
+.barras strong small.sube { color: var(--sube-texto); }
+.barras strong small.baja { color: var(--baja-texto); }
 #evol-series, #evol-periodos { flex-wrap: wrap; overflow: visible; }
-#evol-series .chip-boton, #evol-periodos .chip-boton { padding: 6px 12px; min-height: 38px; }
+#evol-series .chip-boton, #evol-periodos .chip-boton { padding: 6px 9px; min-height: 38px; font-size: 0.86rem; flex: 1 1 auto; }
 .grafico-cartera { height: 240px; border: 1px solid var(--borde); border-radius: var(--radio); overflow: hidden; background: var(--superficie); }
 .desplazable { overflow-x: auto; }
 .reparto-fila { display: grid; grid-template-columns: 140px 1fr; align-items: center; gap: 14px; }

@@ -18,21 +18,28 @@ export const PERIODOS = [
   ["dia", "24 h", DIA], ["semana", "7 días", 7 * DIA], ["mes", "30 días", 30 * DIA], ["todo", "Todo", Infinity],
 ];
 
-/** Foto del valor de la cartera. Devuelve null si falta algún dato: una foto incompleta dibujaría saltos falsos. */
+/**
+ * Foto del valor de la cartera. Devuelve null si falta algún dato: una foto incompleta dibujaría saltos falsos.
+ * `px` guarda el precio de cada activo en ese momento, para poder dibujar su variación.
+ */
 export function instantanea(v, ahoraMs) {
   if (!v || !v.completo || !(v.total_usd > 0)) return null;
+  const px = {};
+  for (const p of v.posiciones) if (p.precio > 0) px[p.ticker] = p.precio;
+  if (v.bitcoin?.precio > 0) px.BTC = v.bitcoin.precio;
   return {
     t: ahoraMs, total: v.total_usd, acciones: v.acciones.valor, costo: v.acciones.costo,
-    btc: v.efectivo.btc_en_usd ?? 0, pesos: v.efectivo.ars_en_usd ?? 0,
+    btc: v.bitcoin?.valor ?? 0, pesos: v.efectivo.ars_en_usd ?? 0, px,
   };
 }
 
 const valida = (p) => p && finito(p.t) && ["total", "acciones", "costo", "btc", "pesos"].every((k) => finito(p[k]) && p[k] >= 0);
+const sanearPrecios = (px) => Object.fromEntries(Object.entries(px && typeof px === "object" ? px : {}).filter(([k, v]) => /^[A-Z0-9.]{1,10}$/.test(k) && finito(v) && v > 0));
 
 /** Descarta lo inválido y lo repetido, ordena por fecha. */
 export function sanearHistorial(lista) {
   if (!Array.isArray(lista)) return [];
-  const limpio = lista.filter(valida).map((p) => ({ t: p.t, total: p.total, acciones: p.acciones, costo: p.costo, btc: p.btc, pesos: p.pesos }));
+  const limpio = lista.filter(valida).map((p) => ({ t: p.t, total: p.total, acciones: p.acciones, costo: p.costo, btc: p.btc, pesos: p.pesos, px: sanearPrecios(p.px) }));
   limpio.sort((a, b) => a.t - b.t);
   return limpio.filter((p, i) => i === 0 || p.t > limpio[i - 1].t);
 }
@@ -62,10 +69,34 @@ export function agregarInstantanea(lista, foto, ahoraMs, { forzar = false } = {}
   return compactar([...lista, foto], ahoraMs);
 }
 
-/** Puntos de una serie en un período, listos para el gráfico: [{ t, valor }]. */
+/** Cuánto dura un período en milisegundos (Infinity para «todo»). */
+export const ventanaDe = (clave) => PERIODOS.find(([k]) => k === clave)?.[2] ?? Infinity;
+
+/**
+ * Puntos de una serie en un período, listos para el gráfico: [{ t, valor }].
+ * `campo` es total, acciones, btc o pesos (valor de tu tenencia), o `px:TICKER` (precio de ese activo).
+ */
 export function serie(lista, campo, clave, ahoraMs) {
-  const ventana = PERIODOS.find(([k]) => k === clave)?.[2] ?? Infinity;
-  return lista.filter((p) => ahoraMs - p.t <= ventana).map((p) => ({ t: p.t, valor: p[campo] }));
+  const ventana = ventanaDe(clave);
+  const precio = campo.startsWith("px:") ? campo.slice(3) : null;
+  return lista
+    .filter((p) => ahoraMs - p.t <= ventana)
+    .map((p) => ({ t: p.t, valor: precio ? p.px?.[precio] : p[campo] }))
+    .filter((p) => finito(p.valor));
+}
+
+// Bitcoin ya viene con su historia de precios (las velas que baja la app), así que su gráfico está completo desde el primer día.
+const VELAS_POR_PERIODO = { dia: ["15m", 96, 15 * MIN], semana: ["1h", 168, HORA], mes: ["gatillo", 180, 4 * HORA], todo: ["diario", 365, DIA] };
+
+/** Precio de Bitcoin en un período a partir de las velas ya descargadas (+ el precio actual como último punto). */
+export function puntosBtc(velas, clave, ahoraMs, precioAhora) {
+  const [marco, cantidad, duracion] = VELAS_POR_PERIODO[clave] ?? VELAS_POR_PERIODO.todo;
+  const v = velas?.[marco];
+  if (!v?.t?.length) return [];
+  const puntos = [];
+  for (let i = Math.max(0, v.t.length - cantidad); i < v.t.length; i++) puntos.push({ t: v.t[i] + duracion, valor: v.c[i] }); // al cierre de cada vela
+  if (precioAhora > 0 && ahoraMs > puntos[puntos.length - 1].t) puntos.push({ t: ahoraMs, valor: precioAhora });
+  return puntos;
 }
 
 /** Cambio entre el primer y el último punto, con el mínimo y el máximo del período. */

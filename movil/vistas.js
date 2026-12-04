@@ -168,27 +168,33 @@ const pctConSigno = (x) => (x === null || x === undefined ? "" : `${x > 0 ? "+" 
 const iconoPnl = (x) => (x > 0 ? icono("arriba") : x < 0 ? icono("abajo") : icono("plano"));
 
 function lotes(estado, pos) {
+  if (!pos.compras.length) return "";
   const k = `lotes:${pos.ticker}`;
+  const decimales = pos.tipo === "cripto" ? 8 : 0;
   return html`<details data-k="${k}"${abierto(estado, k)}><summary>Mis compras (${pos.compras.length})</summary>
     <ul class="historial">${pos.compras.map((c) => html`<li>
-      <span><strong>${numero(c.cantidad, 0)} × ${numero(c.precio, 2)}</strong><small>${fechaCorta(c.fecha, estado.cfg.zona_horaria)} · pagaste ${usd(c.total)}${c.total_estimado ? " (sin comisión: lo cargaste sin total)" : ""}</small></span>
+      <span><strong>${numero(c.cantidad, decimales)} × ${numero(c.precio, 2)}</strong><small>${fechaCorta(c.fecha, estado.cfg.zona_horaria)} · pagaste ${usd(c.total)}${c.total_estimado ? " (sin comisión: lo cargaste sin total)" : ""}</small></span>
       <button type="button" class="boton chico" data-accion="quitar-compra" data-id="${c.id}" aria-label="Quitar la compra de ${pos.ticker}">Quitar</button></li>`)}</ul></details>`;
 }
 
+/** Tarjeta de un activo: acciones (CEDEAR) y Bitcoin se ven igual, con su precio de compra, su variación y su resultado. */
 function tarjetaPosicion(estado, pos) {
-  return html`<article class="tarjeta pos">
+  const cripto = pos.tipo === "cripto";
+  const sinCosto = cripto && pos.cantidad_sin_costo > 0;
+  return html`<article class="tarjeta pos${cripto ? " btc" : ""}">
     <header>
-      <h3>${pos.ticker} <small>${numero(pos.cantidad, 0)} CEDEAR</small></h3>
-      <span class="pnl ${clasePnl(pos.pnl)}">${pos.pnl === null ? "Sin precio" : html`${iconoPnl(pos.pnl)}${usdConSigno(pos.pnl)} <small>${pctConSigno(pos.pnl_pct)}</small>`}</span>
+      <h3>${cripto ? "Bitcoin" : pos.ticker} <small>${cripto ? `${numero(pos.cantidad, 8)} BTC` : `${numero(pos.cantidad, 0)} CEDEAR`}</small></h3>
+      <span class="pnl ${clasePnl(pos.pnl)}">${pos.pnl === null ? (cripto ? "Sin precio de compra" : "Sin precio") : html`${iconoPnl(pos.pnl)}${usdConSigno(pos.pnl)} <small>${pctConSigno(pos.pnl_pct)}</small>`}</span>
     </header>
     <dl class="datos">
-      <div><dt>Compraste (promedio)</dt><dd>${numero(pos.promedio, 2)}</dd></div>
+      <div><dt>Compraste (promedio)</dt><dd>${pos.promedio === null ? "–" : numero(pos.promedio, 2)}</dd></div>
       <div><dt>Precio ahora</dt><dd>${pos.precio === null ? "–" : numero(pos.precio, 2)}</dd></div>
       <div><dt>Valor hoy</dt><dd>${usd(pos.valor)}</dd></div>
-      <div><dt>Invertido</dt><dd>${usd(pos.costo)}</dd></div>
-      <div><dt>Hoy</dt><dd class="${clasePnl(pos.var_dia_pct)}">${pos.var_dia_pct === null ? "–" : pctConSigno(pos.var_dia_pct)}</dd></div>
-      <div><dt>Peso en acciones</dt><dd>${pos.peso_pct === null ? "–" : `${numero(pos.peso_pct, 1)} %`}</dd></div>
+      <div><dt>${cripto ? "Invertido (compras con precio)" : "Invertido"}</dt><dd>${pos.costo > 0 ? usd(pos.costo) : "–"}</dd></div>
+      <div><dt>${cripto ? "Variación 24 h" : "Hoy"}</dt><dd class="${clasePnl(pos.var_dia_pct)}">${pos.var_dia_pct === null ? "–" : pctConSigno(pos.var_dia_pct)}</dd></div>
+      <div><dt>${cripto ? "Peso en la cartera" : "Peso en acciones"}</dt><dd>${(cripto ? pos.peso_total_pct : pos.peso_pct) === null ? "–" : `${numero(cripto ? pos.peso_total_pct : pos.peso_pct, 1)} %`}</dd></div>
     </dl>
+    ${sinCosto ? html`<p class="nota">Incluye ${numero(pos.cantidad_sin_costo, 8)} BTC sin precio de compra${pos.precio === null ? "" : ` (valen ${usd(pos.cantidad_sin_costo * pos.precio)})`}: cuentan en el valor, pero no en el resultado. Para sumarlos al resultado, cargá su precio con «+ Compra» (ticker BTC).</p>` : ""}
     ${lotes(estado, pos)}
   </article>`;
 }
@@ -207,15 +213,17 @@ export const carteraSinDatos = (estado) => carteraVacia(estado.almacen.estado.ca
 export function carteraArriba(estado, ahoraMs) {
   if (carteraSinDatos(estado)) {
     return html`<section class="tarjeta"><h2>Tu cartera</h2>
-      <p>Cargá tus acciones (CEDEAR en dólares) y tus saldos y Jarvis te muestra cómo van, con el precio de mercado actualizado solo.</p>
+      <p>Cargá tus acciones (CEDEAR en dólares), tu Bitcoin y tus saldos, y Jarvis te muestra cómo van, con el precio de mercado actualizado solo.</p>
       ${BOTONES_CARTERA}
-      <p class="nota">Lo más rápido es «Pegar mi cartera»: una línea por compra, por ejemplo <strong>SPY 100 13,02 1309,88</strong> (ticker, cantidad, precio unitario y, si querés, lo que pagaste en total con comisión).</p></section>`;
+      <p class="nota">Lo más rápido es «Pegar mi cartera»: una línea por compra, por ejemplo <strong>SPY 100 13,02 1309,88</strong> (ticker, cantidad, precio unitario y, si querés, lo que pagaste en total con comisión). Para Bitcoin: <strong>BTC 0,0179 55896,33 1000</strong>.</p></section>`;
   }
   const v = estado.valuacion;
   const guardados = estado.precios;
   const abierta = mercadoAbierto(ahoraMs);
   const edad = guardados?.momento_acciones ? hace(guardados.momento_acciones, ahoraMs) : null;
   const a = v.acciones;
+  const b = v.bitcoin;
+  const hayAcciones = v.posiciones.length > 0;
   return html`
     ${estado.errorCartera ? html`<p class="banda critico">${icono("cruz")}<span>No se pudo actualizar: ${estado.errorCartera}${edad ? ` Se muestran los precios de ${edad}.` : ""}</span></p>` : ""}
     ${estado.avisoCartera ? html`<p class="banda alerta">${icono("reloj")}<span>${estado.avisoCartera}</span></p>` : ""}
@@ -223,12 +231,20 @@ export function carteraArriba(estado, ahoraMs) {
     <section class="tarjeta resumen" aria-label="Resumen de la cartera">
       <p class="etiqueta">Tu cartera, estimada en dólares</p>
       <p class="total">${usd(v.total_usd)}</p>
+      ${hayAcciones ? html`<h3>Acciones</h3>
       <dl class="datos">
-        <div><dt>Acciones valen</dt><dd>${usd(a.valor)}</dd></div>
-        <div><dt>Invertido en acciones</dt><dd>${usd(a.costo)}</dd></div>
-        <div><dt>Resultado de las acciones</dt><dd class="${clasePnl(a.pnl)}">${iconoPnl(a.pnl)}${usdConSigno(a.pnl)} <small>${pctConSigno(a.pnl_pct)}</small></dd></div>
+        <div><dt>Valen</dt><dd>${usd(a.valor)}</dd></div>
+        <div><dt>Invertido</dt><dd>${usd(a.costo)}</dd></div>
+        <div><dt>Resultado</dt><dd class="${clasePnl(a.pnl)}">${iconoPnl(a.pnl)}${usdConSigno(a.pnl)} <small>${pctConSigno(a.pnl_pct)}</small></dd></div>
         <div><dt>Hoy</dt><dd class="${clasePnl(a.dia_usd)}">${a.dia_pct === null ? "–" : html`${usdConSigno(a.dia_usd)} <small>${pctConSigno(a.dia_pct)}</small>`}</dd></div>
-      </dl>
+      </dl>` : ""}
+      ${b ? html`<h3>Bitcoin</h3>
+      <dl class="datos">
+        <div><dt>Vale</dt><dd>${usd(b.valor)}</dd></div>
+        <div><dt>Invertido (con precio)</dt><dd>${b.costo > 0 ? usd(b.costo) : "–"}</dd></div>
+        <div><dt>Resultado</dt><dd class="${clasePnl(b.pnl)}">${b.pnl === null ? "–" : html`${iconoPnl(b.pnl)}${usdConSigno(b.pnl)} <small>${pctConSigno(b.pnl_pct)}</small>`}</dd></div>
+        <div><dt>Variación 24 h</dt><dd class="${clasePnl(b.pnl_dia)}">${b.var_dia_pct === null ? "–" : html`${usdConSigno(b.pnl_dia)} <small>${pctConSigno(b.var_dia_pct)}</small>`}</dd></div>
+      </dl>` : ""}
       <p class="nota">${edad ? `Acciones: precios ${edad}. ` : ""}Bolsa argentina ${abierta ? "abierta" : "cerrada"} (horario habitual, sin feriados). Se actualiza sola con la app abierta: acciones cada ${abierta ? 5 : 30} minutos y Bitcoin cada minuto.</p>
     </section>
     ${BOTONES_CARTERA}`;
@@ -247,33 +263,36 @@ function torta(distribucion, total) {
     <text x="21" y="20.2" text-anchor="middle" class="torta-chico">Total</text><text x="21" y="25.6" text-anchor="middle" class="torta-grande">${numero(total, 0)}</text></svg>`;
 }
 
-/** Barras horizontales: cuánto ganó o perdió cada posición respecto de lo que pagaste. */
-function barrasResultado(posiciones) {
-  const con = posiciones.filter((p) => p.pnl_pct !== null);
-  if (!con.length) return "";
-  const escala = Math.max(1, ...con.map((p) => Math.abs(p.pnl_pct)));
-  return html`<section class="tarjeta"><h2>Resultado de cada posición</h2>
-    <p class="nota">Cuánto ganó o perdió cada una respecto de lo que pagaste (en %).</p>
-    <ul class="barras" role="list">${con.map((p) => html`<li>
+/**
+ * Cómo va cada activo, acciones y Bitcoin juntos: una barra con lo que ganó o perdió contra tu compra y, debajo del
+ * porcentaje, cuánto se movió hoy (24 h en Bitcoin). Un activo sin precio de compra muestra solo su variación.
+ */
+function resumenPorActivo(v) {
+  const activos = [...v.posiciones, ...(v.bitcoin ? [v.bitcoin] : [])].filter((p) => p.valor !== null);
+  if (!activos.length) return "";
+  const escala = Math.max(1, ...activos.map((p) => Math.abs(p.pnl_pct ?? 0)));
+  return html`<section class="tarjeta"><h2>Cómo va cada activo</h2>
+    <p class="nota">La barra es lo que ganó o perdió contra lo que pagaste. Abajo, cómo se movió hoy (en Bitcoin, las últimas 24 h).</p>
+    <ul class="barras" role="list">${activos.map((p) => html`<li>
       <span class="barras-t">${p.ticker}</span>
-      <span class="barras-pista" role="img" aria-label="${p.ticker}: ${pctConSigno(p.pnl_pct)}"><i class="${p.pnl_pct < 0 ? "baja" : "sube"}" style="width:${Math.min(Math.abs(p.pnl_pct) / escala, 1) * 50}%"></i></span>
-      <strong class="${clasePnl(p.pnl_pct)}">${pctConSigno(p.pnl_pct)}</strong></li>`)}</ul></section>`;
+      <span class="barras-pista" role="img" aria-label="${p.ticker}: ${p.pnl_pct === null ? "sin precio de compra" : pctConSigno(p.pnl_pct)}">${p.pnl_pct === null ? "" : html`<i class="${p.pnl_pct < 0 ? "baja" : "sube"}" style="width:${Math.min(Math.abs(p.pnl_pct) / escala, 1) * 50}%"></i>`}</span>
+      <strong class="${clasePnl(p.pnl_pct)}">${p.pnl_pct === null ? "–" : pctConSigno(p.pnl_pct)}<small class="${clasePnl(p.var_dia_pct)}">${p.var_dia_pct === null ? "" : `${p.tipo === "cripto" ? "24 h" : "hoy"} ${pctConSigno(p.var_dia_pct)}`}</small></strong></li>`)}</ul></section>`;
 }
 
-/** Parte de abajo de la pestaña Cartera: posiciones, gráficos, saldos y simulador. */
+/** Parte de abajo de la pestaña Cartera: activos, gráficos, saldos y simulador. */
 export function carteraAbajo(estado) {
   if (carteraSinDatos(estado)) return html``;
   const v = estado.valuacion;
   const e = estado.almacen.estado.cartera.efectivo;
   return html`
+    ${resumenPorActivo(v)}
     ${v.posiciones.map((pos) => tarjetaPosicion(estado, pos))}
-    ${barrasResultado(v.posiciones)}
-    <section class="tarjeta"><h2>Saldos y otros activos</h2>
+    ${v.bitcoin ? tarjetaPosicion(estado, v.bitcoin) : ""}
+    <section class="tarjeta"><h2>Saldos</h2>
       <ul class="historial">
         <li><span>Dólares para acciones</span><span>${usd(e.usd)}</span></li>
         <li><span>Pesos<small>${v.efectivo.mep_venta ? `a dólar MEP ${numero(v.efectivo.mep_venta, 2)}` : "falta el dólar MEP"}</small></span><span>$ ${numero(e.ars, 2)}<small>${v.efectivo.ars_en_usd === null ? "" : `≈ ${usd(v.efectivo.ars_en_usd)}`}</small></span></li>
         <li><span>USDT<small>se cuenta 1 USDT = 1 USD</small></span><span>${numero(e.usdt, 2)}</span></li>
-        <li><span>Bitcoin<small>${numero(e.btc, 8)} BTC</small></span><span>${usd(v.efectivo.btc_en_usd)}</span></li>
       </ul>
     </section>
     ${v.distribucion.length ? html`<section class="tarjeta"><h2>Cómo está repartida</h2>
@@ -282,7 +301,7 @@ export function carteraAbajo(estado) {
     <section class="tarjeta"><h2>¿Y si compro?</h2>
       <p class="nota">Calculá cómo quedaría el reparto si usaras parte de tus dólares para comprar algo. Es solo un cálculo: no guarda nada ni es una recomendación.</p>
       <button class="boton" data-accion="simular">Simular una compra</button></section>
-    <p class="nota">Los precios vienen de data912 (CEDEAR en dólares MEP, ticker terminado en D) y de dolarapi (dólar MEP), servicios gratuitos de la comunidad que pueden fallar o demorarse. «Valor hoy» usa el último precio operado: al vender vas a pagar comisión y diferencia de precio. Es un seguimiento informativo, no una recomendación de inversión.</p>`;
+    <p class="nota">Los precios de las acciones vienen de data912 (CEDEAR en dólares MEP, ticker terminado en D) y el dólar MEP de dolarapi; el precio de Bitcoin, de Binance. Son servicios gratuitos que pueden fallar o demorarse. «Valor hoy» usa el último precio operado: al vender vas a pagar comisión y diferencia de precio. Es un seguimiento informativo, no una recomendación de inversión.</p>`;
 }
 
 /** Resultado del simulador: cómo cambia el reparto si se hiciera la compra. */

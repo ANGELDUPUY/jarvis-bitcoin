@@ -64,6 +64,13 @@ export function sanearCartera(cruda, { estricto = false } = {}) {
   return salida;
 }
 
+/** Bitcoin se carga como una compra más con el ticker BTC, pero se valúa con el precio de Binance y no con un CEDEAR. */
+export const TICKER_BTC = "BTC";
+export const esBitcoin = (ticker) => ticker === TICKER_BTC;
+
+/** Tickers de acciones (CEDEAR) de la cartera, sin Bitcoin: son los que hay que pedir a data912. */
+export const tickersDeAcciones = (cartera) => [...new Set(cartera.compras.filter((c) => !esBitcoin(c.ticker)).map((c) => c.ticker))];
+
 /** Agrupa las compras por ticker: cantidad total, costo total y precio promedio. */
 export function agrupar(compras) {
   const mapa = new Map();
@@ -79,13 +86,39 @@ export function agrupar(compras) {
 }
 
 /**
+ * Bitcoin = las compras con precio cargado (BTC) + la tenencia sin precio de compra (efectivo.btc).
+ * El resultado (ganancia o pérdida) se calcula solo sobre las compras con precio: no se inventa un costo para el resto.
+ */
+function valuarBitcoin(cartera, mercado, faltan) {
+  const lotes = cartera.compras.filter((c) => esBitcoin(c.ticker));
+  const sinCosto = cartera.efectivo.btc;
+  const cantLotes = lotes.reduce((s, c) => s + c.cantidad, 0);
+  const cantidad = cantLotes + sinCosto;
+  if (!(cantidad > 0)) return null;
+  const costo = lotes.reduce((s, c) => s + c.total, 0);
+  const precio = mercado.btc > 0 ? mercado.btc : null;
+  if (precio === null) faltan.push("precio de BTC");
+  const valor = precio === null ? null : cantidad * precio;
+  const valorLotes = precio === null ? null : cantLotes * precio;
+  const pct = finito(mercado.btc_pct) ? mercado.btc_pct : null;
+  const valorAyer = valor !== null && pct !== null ? valor / (1 + pct / 100) : null;
+  return {
+    ticker: TICKER_BTC, tipo: "cripto", cantidad, cantidad_sin_costo: sinCosto, cantidad_con_costo: cantLotes, costo, costo_estimado: lotes.some((c) => c.total_estimado),
+    promedio: cantLotes > 0 ? costo / cantLotes : null, precio, valor,
+    pnl: valorLotes === null || cantLotes === 0 ? null : valorLotes - costo,
+    pnl_pct: valorLotes === null || cantLotes === 0 ? null : ((valorLotes - costo) / costo) * 100,
+    var_dia_pct: pct, pnl_dia: valorAyer === null ? null : valor - valorAyer, compras: lotes, peso_total_pct: null,
+  };
+}
+
+/**
  * Valúa la cartera.
- * mercado = { cedears: { SPYD: { c, bid, ask, pct } }, mep: { venta } | null, btc: precio | null }
+ * mercado = { cedears: { SPYD: { c, bid, ask, pct } }, mep: { venta } | null, btc: precio | null, btc_pct: variación 24 h | null }
  * Si falta un dato (precio de un CEDEAR, dólar o BTC) lo marca en `faltan` y deja ese renglón sin valor, sin inventar nada.
  */
 export function valuar(cartera, mercado) {
   const faltan = [];
-  const posiciones = agrupar(cartera.compras).map((g) => {
+  const posiciones = agrupar(cartera.compras.filter((c) => !esBitcoin(c.ticker))).map((g) => {
     const q = mercado.cedears?.[simboloUsd(g.ticker)];
     const precio = precioDe(q);
     if (precio === null) faltan.push(`precio de ${g.ticker}`);
@@ -93,7 +126,7 @@ export function valuar(cartera, mercado) {
     const pct = finito(q?.pct) ? q.pct : null;
     const valorAyer = valor !== null && pct !== null ? valor / (1 + pct / 100) : null;
     return {
-      ticker: g.ticker, cantidad: g.cantidad, costo: g.costo, promedio: g.promedio, costo_estimado: g.costo_estimado, compras: g.compras,
+      ticker: g.ticker, tipo: "accion", cantidad: g.cantidad, costo: g.costo, promedio: g.promedio, costo_estimado: g.costo_estimado, compras: g.compras,
       precio, valor, pnl: valor === null ? null : valor - g.costo, pnl_pct: valor === null ? null : ((valor - g.costo) / g.costo) * 100,
       var_dia_pct: pct, pnl_dia: valorAyer === null ? null : valor - valorAyer, peso_pct: null,
     };
@@ -111,21 +144,21 @@ export function valuar(cartera, mercado) {
   };
   for (const p of posiciones) p.peso_pct = p.valor !== null && valorAcciones > 0 ? (p.valor / valorAcciones) * 100 : null;
 
+  const bitcoin = valuarBitcoin(cartera, mercado, faltan);
   const e = cartera.efectivo;
   const arsEnUsd = e.ars > 0 ? (mercado.mep?.venta > 0 ? e.ars / mercado.mep.venta : null) : 0;
   if (arsEnUsd === null) faltan.push("dólar MEP");
-  const btcEnUsd = e.btc > 0 ? (mercado.btc > 0 ? e.btc * mercado.btc : null) : 0;
-  if (btcEnUsd === null) faltan.push("precio de BTC");
-  const efectivo = { usd: e.usd, ars: e.ars, ars_en_usd: arsEnUsd, usdt: e.usdt, btc: e.btc, btc_en_usd: btcEnUsd, mep_venta: mercado.mep?.venta ?? null };
+  const efectivo = { usd: e.usd, ars: e.ars, ars_en_usd: arsEnUsd, usdt: e.usdt, mep_venta: mercado.mep?.venta ?? null };
 
   const partes = [
-    ["acciones", "Acciones (CEDEAR)", valorAcciones], ["usd", "Dólares para acciones", e.usd], ["ars", "Pesos", arsEnUsd],
-    ["usdt", "USDT", e.usdt], ["btc", "Bitcoin", btcEnUsd],
+    ["acciones", "Acciones (CEDEAR)", valorAcciones], ["btc", "Bitcoin", bitcoin?.valor ?? 0], ["usd", "Dólares para acciones", e.usd],
+    ["ars", "Pesos", arsEnUsd], ["usdt", "USDT", e.usdt],
   ];
   const total = partes.reduce((s, [, , v]) => s + (v ?? 0), 0);
   const distribucion = partes.filter(([, , v]) => v !== null && v > 0).map(([clave, etiqueta, usd]) => ({ clave, etiqueta, usd, pct: total > 0 ? (usd / total) * 100 : 0 }));
   for (const p of posiciones) p.peso_total_pct = p.valor !== null && total > 0 ? (p.valor / total) * 100 : null;
-  return { posiciones, acciones, efectivo, total_usd: total, distribucion, faltan: [...new Set(faltan)], completo: faltan.length === 0 };
+  if (bitcoin) bitcoin.peso_total_pct = bitcoin.valor !== null && total > 0 ? (bitcoin.valor / total) * 100 : null;
+  return { posiciones, bitcoin, acciones, efectivo, total_usd: total, distribucion, faltan: [...new Set(faltan)], completo: faltan.length === 0 };
 }
 
 /**
@@ -163,7 +196,8 @@ export function simularCompra(cartera, mercado, { ticker, cantidad, precio }, ah
  * Lee una cartera escrita a mano. Una línea por dato (las que empiezan con # se ignoran):
  *   SPY 100 13,02 1309,88      ticker, cantidad, precio unitario y (opcional) total pagado con comisión
  *   efectivo USD 14800         también ARS o USDT
- *   BTC 0,0289                 cantidad de bitcoin
+ *   BTC 0,0179 55896,33 1000   una compra de Bitcoin: cantidad, precio unitario y (opcional) lo que pagaste en total
+ *   BTC 0,0289                 Bitcoin que ya tenías, sin precio de compra (no entra en el resultado)
  *   BTC USD 1759,86            o su valor en dólares (se convierte al precio del momento)
  */
 export function leerTexto(texto) {
@@ -182,17 +216,16 @@ export function leerTexto(texto) {
         const monto = leerNumero(partes.slice(2).join(""));
         if (!moneda || !(monto >= 0)) return falla("Escribí «efectivo USD 14800» (también ARS o USDT).");
         efectivo[moneda] = monto;
-      } else if (cabeza === "BTC") {
-        if ((partes[1] || "").toUpperCase() === "USD") {
-          const usd = leerNumero(partes.slice(2).join(""));
-          if (!(usd >= 0)) return falla("Escribí «BTC USD 1759,86».");
-          efectivo.btc_usd = usd;
-        } else {
-          const btc = leerNumero(partes.slice(1).join(""));
-          if (!(btc >= 0)) return falla("Escribí «BTC 0,0289» o «BTC USD 1759,86».");
-          efectivo.btc = btc;
-        }
+      } else if (cabeza === "BTC" && partes.length <= 2) {
+        const btc = leerNumero(partes[1]);
+        if (!(btc >= 0)) return falla("Escribí «BTC 0,0289» (cantidad) o «BTC 0,0179 55896,33 1000» (compra con precio).");
+        efectivo.btc = btc;
+      } else if (cabeza === "BTC" && (partes[1] || "").toUpperCase() === "USD") {
+        const usd = leerNumero(partes.slice(2).join(""));
+        if (!(usd >= 0)) return falla("Escribí «BTC USD 1759,86».");
+        efectivo.btc_usd = usd;
       } else {
+        // Compra: TICKER cantidad precio [total]. Con BTC es una compra de Bitcoin con su precio de entrada.
         if (partes.length < 3 || partes.length > 4) return falla("Escribí: TICKER cantidad precio [total pagado]. Ejemplo: SPY 100 13,02 1309,88");
         const [cantidad, precio] = [leerNumero(partes[1]), leerNumero(partes[2])];
         const total = partes[3] === undefined ? null : leerNumero(partes[3]);

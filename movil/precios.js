@@ -52,6 +52,23 @@ export function mercadoAbierto(ahoraMs) {
   return minutos >= 11 * 60 && minutos < 17 * 60;
 }
 
+/**
+ * Cuándo cerró la rueda anterior a la última sesión (17:00 hora argentina). Es el punto desde el cual data912 mide la variación
+ * del día: con ese cierre y el precio de ahora se dibuja el movimiento del día aunque la app recién empiece a guardar fotos.
+ * No contempla feriados.
+ */
+export function cierreAnteriorMs(ahoraMs) {
+  const ART = 3 * 3600000; // UTC-3, sin horario de verano
+  const local = new Date(ahoraMs - ART);
+  const minutos = local.getUTCHours() * 60 + local.getUTCMinutes();
+  let dia = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()); // medianoche argentina, expresada como UTC
+  const esHabil = (d) => { const w = new Date(d).getUTCDay(); return w !== 0 && w !== 6; };
+  const anterior = (d) => { do { d -= 86400000; } while (!esHabil(d)); return d; };
+  // Última sesión que ya abrió: hoy si es día hábil y pasaron las 11; si no, la rueda hábil anterior.
+  const sesion = esHabil(dia) && minutos >= 11 * 60 ? dia : anterior(dia);
+  return anterior(sesion) + 17 * 3600000 + ART;
+}
+
 /** ¿Toca volver a pedir los precios? Cada 5 minutos con el mercado abierto y cada 30 cerrado, o si cambió la lista. */
 export function tocaActualizar({ ultimoMs, ahoraMs, simbolosPedidos = [], simbolosTenidos = [], forzar = false }) {
   if (forzar || !ultimoMs) return true;

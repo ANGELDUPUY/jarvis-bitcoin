@@ -8,13 +8,13 @@ import { planOperativo } from "../motor/riesgo.js";
 import { olvidarCandidatas, procesarCiclo, procesarFalla } from "./alertas.js";
 import { Almacen, ErrorDiario } from "./almacen.js";
 import { desbloquearAudio, emitir, mantenerPantalla, pantallaEncendida, pantallaEncendidaDisponible, pedirPermiso, permisoNotificaciones } from "./avisos.js";
-import { leerTexto, normalizarTicker, simularCompra, valuar } from "./cartera.js";
+import { esBitcoin, leerTexto, normalizarTicker, simularCompra, tickersDeAcciones, valuar } from "./cartera.js";
 import { refrescarMercado } from "./datos.js";
 import { leerNumero } from "./entrada.js";
 import { crearGrafico, MARCOS_GRAFICO } from "./grafico.js";
 import { crearGraficoCartera } from "./graficoCartera.js";
-import { instantanea, marcasSobrePuntos, PERIODOS, resumenSerie, serie, SERIES } from "./historial.js";
-import { descargarPrecios, precioDe, simboloUsd, tocaActualizar } from "./precios.js";
+import { instantanea, marcasSobrePuntos, PERIODOS, puntosBtc, resumenSerie, serie, SERIES, ventanaDe } from "./historial.js";
+import { cierreAnteriorMs, descargarPrecios, precioDe, simboloUsd, tocaActualizar } from "./precios.js";
 import { seguirOperacion } from "./seguimiento.js";
 import { cabecera, carteraAbajo, carteraArriba, carteraSinDatos, hace, resultadoCalculadora, resultadoSimulacion, vistaDiario, vistaMas, vistaSenales } from "./vistas.js";
 
@@ -38,7 +38,7 @@ const app = {
   abiertos: new Set(), instalable: null,
   precios: almacen.estado.precios, // últimos precios de la cartera: { cedears, mep, momento_acciones, momento_dolar, intento_fallido }
   valuacion: null, errorCartera: null, avisoCartera: null,
-  evolucion: { serie: "total", periodo: "todo" }, graficoCartera: null,
+  evolucion: { modo: "capital", serie: "total", periodo: "todo", pintado: "", cambio: false }, graficoCartera: null,
 };
 const REINTENTO_CARTERA_MS = 2 * 60000; // si falla el servicio de precios, no insistir cada minuto
 
@@ -128,7 +128,7 @@ function registrarCartera({ forzar = false } = {}) {
 
 function pedidoCartera() {
   const c = app.almacen.estado.cartera;
-  return { tickers: [...new Set(c.compras.map((x) => x.ticker))], necesitaDolar: c.efectivo.ars > 0 };
+  return { tickers: tickersDeAcciones(c), necesitaDolar: c.efectivo.ars > 0 }; // Bitcoin no se pide como CEDEAR: su precio viene de Binance
 }
 
 async function actualizarCartera({ forzar = false } = {}) {
@@ -156,7 +156,7 @@ async function actualizarCartera({ forzar = false } = {}) {
 }
 
 function valuarCartera() {
-  app.valuacion = valuar(app.almacen.estado.cartera, { cedears: app.precios?.cedears ?? {}, mep: app.precios?.mep ?? null, btc: app.mercado?.mercado.precio ?? null });
+  app.valuacion = valuar(app.almacen.estado.cartera, { cedears: app.precios?.cedears ?? {}, mep: app.precios?.mep ?? null, btc: app.mercado?.mercado.precio ?? null, btc_pct: app.mercado?.mercado.cambio_24h_pct ?? null });
 }
 
 /** Vuelve a calcular con los datos ya bajados (después de cambiar un ajuste o una operación). */
@@ -221,28 +221,89 @@ function render() {
 
 const dinero = (x) => `USD ${numero(x, 2)}`;
 const conSigno = (x, dec = 2) => `${x > 0 ? "+" : x < 0 ? "−" : ""}${numero(Math.abs(x), dec)}`;
+const claseSigno = (x) => (x > 0 ? "sube" : x < 0 ? "baja" : "");
 
-/** Gráfico de cómo fluctúa el capital. El lienzo se crea recién cuando la pestaña está a la vista (necesita tamaño). */
+const MODOS_EVOLUCION = [["capital", "Mi capital"], ["precios", "Precio de cada activo"]];
+const NOMBRE_PERIODO = { dia: "las últimas 24 h", semana: "los últimos 7 días", mes: "los últimos 30 días", todo: "todo el período" };
+const nombrePeriodo = () => (app.evolucion.periodo === "todo" && app.evolucion.modo === "precios" ? (app.evolucion.serie === "BTC" ? "el último año" : "todo lo que registró la app") : NOMBRE_PERIODO[app.evolucion.periodo]);
+
+/** Filtros disponibles según el modo y lo que tenés cargado: [[clave, título]]. */
+function filtrosEvolucion() {
+  const v = app.valuacion;
+  if (app.evolucion.modo === "precios") {
+    return [...(v?.posiciones ?? []).map((p) => [p.ticker, p.ticker]), ...(v?.bitcoin ? [["BTC", "Bitcoin"]] : [])];
+  }
+  const e = app.almacen.estado.cartera.efectivo;
+  return SERIES.filter(([k]) => (k === "acciones" ? v?.posiciones.length : k === "btc" ? v?.bitcoin : k === "pesos" ? e.ars > 0 : true));
+}
+
+/** Puntos del gráfico según el modo: tu capital en dólares, o el precio de un activo (Bitcoin desde sus velas). */
+function puntosEvolucion(ahora) {
+  const { modo, serie: elegida, periodo } = app.evolucion;
+  const historial = app.almacen.estado.historial_cartera;
+  if (modo === "capital") return serie(historial, elegida, periodo, ahora);
+  if (elegida === "BTC") return puntosBtc(app.mercado?.velas, periodo, ahora, app.mercado?.mercado.precio);
+  const puntos = serie(historial, `px:${elegida}`, periodo, ahora);
+  // Con el cierre anterior y el precio de hoy, la acción ya muestra el movimiento del día aunque la app recién empiece a guardar fotos.
+  const pos = app.valuacion?.posiciones.find((p) => p.ticker === elegida);
+  if (pos?.precio > 0 && Number.isFinite(pos.var_dia_pct)) {
+    const cierre = cierreAnteriorMs(ahora);
+    if (ahora - cierre <= ventanaDe(periodo) && cierre < (puntos[0]?.t ?? ahora)) puntos.unshift({ t: cierre, valor: pos.precio / (1 + pos.var_dia_pct / 100) });
+    if (puntos.length === 1) puntos.push({ t: ahora, valor: pos.precio });
+  }
+  return puntos;
+}
+
+/** Precio al que compraste el activo elegido (promedio de las compras con precio), para dibujarlo como línea. */
+function precioDeCompra() {
+  const v = app.valuacion;
+  const activo = app.evolucion.serie === "BTC" ? v?.bitcoin : v?.posiciones.find((p) => p.ticker === app.evolucion.serie);
+  return activo?.promedio > 0 ? activo.promedio : null;
+}
+
+function pintarFiltrosEvolucion() {
+  const filtros = filtrosEvolucion();
+  if (!filtros.some(([k]) => k === app.evolucion.serie)) {
+    app.evolucion.serie = (app.evolucion.modo === "precios" && filtros.find(([k]) => k === "BTC")?.[0]) || filtros[0]?.[0] || "total";
+  }
+  const { modo, serie: elegida, periodo } = app.evolucion;
+  const clave = JSON.stringify([modo, elegida, periodo, filtros]);
+  if (clave === app.evolucion.pintado) return;
+  app.evolucion.pintado = clave;
+  pintar($("#evol-modo"), html`${MODOS_EVOLUCION.map(([k, t]) => html`<button type="button" data-evol-modo="${k}" aria-pressed="${k === app.evolucion.modo}">${t}</button>`)}`);
+  pintar($("#evol-series"), html`${filtros.map(([k, t]) => html`<button type="button" class="chip-boton" data-evol-serie="${k}" aria-pressed="${k === app.evolucion.serie}">${t}</button>`)}`);
+  pintar($("#evol-periodos"), html`${PERIODOS.map(([k, t]) => html`<button type="button" class="chip-boton" data-evol-periodo="${k}" aria-pressed="${k === app.evolucion.periodo}">${t}</button>`)}`);
+}
+
+/** Gráfico de evolución. El lienzo se crea recién cuando la pestaña está a la vista (necesita tamaño). */
 function actualizarEvolucion(encuadrar) {
   const tarjeta = $("#cartera-evolucion");
   tarjeta.hidden = carteraSinDatos(app);
   if (tarjeta.hidden) return;
+  pintarFiltrosEvolucion();
   const ahora = Date.now();
-  const puntos = serie(app.almacen.estado.historial_cartera, app.evolucion.serie, app.evolucion.periodo, ahora);
+  const precios = app.evolucion.modo === "precios";
+  const puntos = puntosEvolucion(ahora);
   const r = resumenSerie(puntos);
   const lienzo = $("#evol-grafico");
   const texto = $("#evol-resumen");
+  $("#evol-nota").textContent = precios
+    ? "Es el precio del activo en dólares, sin importar cuánto tenés. La línea punteada es tu precio de compra promedio. Bitcoin muestra su historia completa; las acciones se van dibujando con la app abierta (una foto cada 5 minutos). Verde: por encima del precio con que arranca el período; rojo: por debajo."
+    : "Se arma con fotos del valor cada 5 minutos mientras la app está abierta: si la cerrás, no registra lo que pasó. Las marcas ● (Compra, Saldos, Carga) indican que cambiaste la cartera: ese salto es una carga tuya, no una ganancia. Verde: por encima del valor con que arranca el período; rojo: por debajo.";
   lienzo.hidden = !r;
   if (!r) {
-    texto.textContent = "Todavía hay pocos datos: el gráfico se empieza a dibujar con la segunda foto, unos 5 minutos después de la primera.";
+    pintar(texto, html`Todavía hay pocos datos de este filtro: se dibuja con la segunda foto, unos 5 minutos después de la primera, con la app abierta.`);
     return;
   }
-  const nombre = SERIES.find(([k]) => k === app.evolucion.serie)[1];
-  texto.textContent = `${nombre}: ${conSigno(r.cambio)} USD${r.cambio_pct === null ? "" : ` (${conSigno(r.cambio_pct)} %)`} desde ${hace(r.desde, ahora)}. Mínimo ${dinero(r.min)} · máximo ${dinero(r.max)}.`;
+  const nombre = (filtrosEvolucion().find(([k]) => k === app.evolucion.serie) ?? [, "Total"])[1];
+  const compra = precios ? precioDeCompra() : null;
+  const sobreCompra = compra ? ((r.fin - compra) / compra) * 100 : null;
+  pintar(texto, html`<strong>${nombre}</strong> en ${nombrePeriodo()}: <strong class="${claseSigno(r.cambio)}">${r.cambio_pct === null ? "" : `${conSigno(r.cambio_pct)} %`}</strong> (${dinero(r.inicio)} → ${dinero(r.fin)}). Mínimo ${dinero(r.min)} · máximo ${dinero(r.max)}.${compra ? html` Tu compra promedio: ${dinero(compra)}; hoy está <strong class="${claseSigno(sobreCompra)}">${conSigno(sobreCompra)} %</strong> ${sobreCompra >= 0 ? "por encima" : "por debajo"}.` : ""}`);
   if (app.vista !== "cartera") return;
   app.graficoCartera ??= crearGraficoCartera(lienzo);
-  const marcas = marcasSobrePuntos(app.almacen.estado.eventos_cartera, puntos);
-  app.graficoCartera.mostrar(puntos, marcas, encuadrar, r.hasta - r.desde > 3 * 86400000 ? "dias" : "horas");
+  const marcas = precios ? [] : marcasSobrePuntos(app.almacen.estado.eventos_cartera, puntos);
+  app.graficoCartera.mostrar(puntos, marcas, encuadrar || app.evolucion.cambio, r.hasta - r.desde > 3 * 86400000 ? "dias" : "horas", compra ? [{ precio: compra, titulo: "Tu compra" }] : [], precios ? "precio" : "capital");
+  app.evolucion.cambio = false;
 }
 
 function renderMas() {
@@ -371,8 +432,8 @@ const textoOpcional = (datos, nombre, etiqueta) => (String(datos.get(nombre) ?? 
 function dialogoCompra() {
   abrirDialogo(html`<form method="dialog" class="formulario" novalidate>
     <h2>Agregar una compra</h2>
-    <label>Ticker (sin la D final)<input name="ticker" autocapitalize="characters" autocomplete="off" placeholder="SPY"></label>
-    <label>Cantidad de CEDEAR<input name="cantidad" inputmode="decimal"></label>
+    <label>Ticker (sin la D final; Bitcoin: BTC)<input name="ticker" autocapitalize="characters" autocomplete="off" placeholder="SPY o BTC"></label>
+    <label>Cantidad (de CEDEAR, o de BTC)<input name="cantidad" inputmode="decimal"></label>
     <label>Precio unitario (USD)<input name="precio" inputmode="decimal"></label>
     <label>Total que pagaste con comisión (opcional)<input name="total" inputmode="decimal"></label>
     <p class="nota">Si cargás el total, el resultado cuenta la comisión. Si no, se calcula cantidad × precio.</p>
@@ -395,9 +456,9 @@ function dialogoEfectivo() {
     <label>Dólares para acciones (USD)<input name="usd" inputmode="decimal" value="${e.usd}"></label>
     <label>Pesos ($)<input name="ars" inputmode="decimal" value="${e.ars}"></label>
     <label>USDT<input name="usdt" inputmode="decimal" value="${e.usdt}"></label>
-    <label>Bitcoin (cantidad de BTC)<input name="btc" inputmode="decimal" value="${e.btc}"></label>
+    <label>Bitcoin sin precio de compra (cantidad de BTC)<input name="btc" inputmode="decimal" value="${e.btc}"></label>
     <label>…o el valor de tu Bitcoin hoy, en USD (opcional)<input name="btc_usd" inputmode="decimal" placeholder="Reemplaza a la cantidad"></label>
-    <p class="nota">Si indicás el valor en USD, Jarvis calcula la cantidad con el precio actual de Bitcoin.</p>
+    <p class="nota">Si indicás el valor en USD, Jarvis calcula la cantidad con el precio actual de Bitcoin. Las compras de Bitcoin con su precio se cargan con «+ Compra» (ticker BTC).</p>
     <p class="error" role="alert"></p>
     <div class="acciones"><button type="button" class="boton" data-cancelar>Cancelar</button><button class="boton primario" type="submit">Guardar</button></div>
   </form>`, (datos) => {
@@ -422,8 +483,8 @@ function dialogoImportarTexto() {
   abrirDialogo(html`<form method="dialog" class="formulario" novalidate>
     <h2>Pegar mi cartera</h2>
     <p class="nota">Una línea por dato. <strong>Esto reemplaza tu cartera y tus saldos actuales.</strong></p>
-    <label>Tu cartera<textarea name="texto" rows="11" spellcheck="false" autocapitalize="off" placeholder="SPY 100 13,02 1309,88&#10;NVDA 100 7 704,24&#10;efectivo USD 14800&#10;efectivo ARS 8200000&#10;efectivo USDT 553&#10;BTC USD 1759,86"></textarea></label>
-    <p class="nota">Compras: TICKER cantidad precio [total pagado]. Saldos: «efectivo USD|ARS|USDT monto». Bitcoin: «BTC cantidad» o «BTC USD valor».</p>
+    <label>Tu cartera<textarea name="texto" rows="11" spellcheck="false" autocapitalize="off" placeholder="SPY 100 13,02 1309,88&#10;NVDA 100 7 704,24&#10;BTC 0,0179 55896,33 1000&#10;BTC 0,0289&#10;efectivo USD 14800&#10;efectivo ARS 8200000&#10;efectivo USDT 553"></textarea></label>
+    <p class="nota">Compras: TICKER cantidad precio [total pagado]. Saldos: «efectivo USD|ARS|USDT monto». Bitcoin: «BTC cantidad precio [total]» (una compra), «BTC cantidad» (sin precio de compra) o «BTC USD valor».</p>
     <p class="error" role="alert"></p>
     <div class="acciones"><button type="button" class="boton" data-cancelar>Cancelar</button><button class="boton primario" type="submit">Importar</button></div>
   </form>`, (datos) => {
@@ -463,10 +524,13 @@ function dialogoSimulador() {
       const ticker = normalizarTicker(form.ticker.value);
       const cantidad = leerNumero(form.cantidad.value);
       if (!Number.isFinite(cantidad)) throw new ErrorDiario("Cantidad: escribí un número.");
-      const mercado = { cedears: { ...(app.precios?.cedears ?? {}) }, mep: app.precios?.mep ?? null, btc: app.mercado?.mercado.precio ?? null };
+      const mercado = { cedears: { ...(app.precios?.cedears ?? {}) }, mep: app.precios?.mep ?? null, btc: app.mercado?.mercado.precio ?? null, btc_pct: app.mercado?.mercado.cambio_24h_pct ?? null };
       let precio = String(form.precio.value).trim() ? leerNumero(form.precio.value) : null;
       if (precio !== null && !Number.isFinite(precio)) throw new ErrorDiario("Precio: escribí un número.");
-      if (precio === null) {
+      if (precio === null && esBitcoin(ticker)) {
+        precio = app.mercado?.mercado.precio ?? null; // Bitcoin: el precio sale de Binance, no de un CEDEAR
+        if (precio === null) throw new ErrorDiario("Todavía no cargó el precio de Bitcoin. Esperá un momento o escribilo vos.");
+      } else if (precio === null) {
         if (!mercado.cedears[simboloUsd(ticker)]) Object.assign(mercado.cedears, (await descargarPrecios({ tickers: [ticker], necesitaDolar: false })).cedears ?? {});
         precio = precioDe(mercado.cedears[simboloUsd(ticker)]);
         if (precio === null) throw new ErrorDiario(`No encontré el precio de ${ticker} (${simboloUsd(ticker)}). Escribilo vos en el campo de precio.`);
@@ -549,12 +613,13 @@ document.addEventListener("click", async (evento) => {
   }
   const pestana = evento.target.closest("[data-vista]");
   if (pestana) mostrarVista(pestana.dataset.vista);
-  const chipEvolucion = evento.target.closest("[data-evol-serie], [data-evol-periodo]");
+  const chipEvolucion = evento.target.closest("[data-evol-modo], [data-evol-serie], [data-evol-periodo]");
   if (chipEvolucion) {
-    if (chipEvolucion.dataset.evolSerie) app.evolucion.serie = chipEvolucion.dataset.evolSerie;
-    else app.evolucion.periodo = chipEvolucion.dataset.evolPeriodo;
-    document.querySelectorAll("[data-evol-serie]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.evolSerie === app.evolucion.serie)));
-    document.querySelectorAll("[data-evol-periodo]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.evolPeriodo === app.evolucion.periodo)));
+    const d = chipEvolucion.dataset;
+    if (d.evolModo) { app.evolucion.modo = d.evolModo; app.evolucion.serie = ""; app.evolucion.periodo = d.evolModo === "precios" ? "semana" : "todo"; } // cada modo arranca con su filtro y período más útiles
+    else if (d.evolSerie) app.evolucion.serie = d.evolSerie;
+    else app.evolucion.periodo = d.evolPeriodo;
+    app.evolucion.cambio = true; // el gráfico se vuelve a encuadrar
     actualizarEvolucion(true);
   }
   const marco = evento.target.closest("[data-marco]");
@@ -649,8 +714,6 @@ async function iniciar() {
   document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - app.ultimo > 30000) actualizar(); });
   window.addEventListener("online", () => actualizar({ forzar: true }));
   $("#actualizar").addEventListener("click", () => actualizar({ forzar: true }));
-  pintar($("#evol-series"), html`${SERIES.map(([clave, titulo]) => html`<button type="button" class="chip-boton" data-evol-serie="${clave}" aria-pressed="${clave === app.evolucion.serie}">${titulo}</button>`)}`);
-  pintar($("#evol-periodos"), html`${PERIODOS.map(([clave, titulo]) => html`<button type="button" class="chip-boton" data-evol-periodo="${clave}" aria-pressed="${clave === app.evolucion.periodo}">${titulo}</button>`)}`);
   pintar($("#marcos"), html`${MARCOS_GRAFICO.map(([clave, titulo]) => html`<button type="button" class="chip-boton" data-marco="${clave}" aria-pressed="${clave === app.marco}">${titulo}</button>`)}`);
 }
 
